@@ -57,6 +57,7 @@ import export3d
 import ui_prefs
 import plotfast
 import specops
+import notes_store
 
 try:
     import sv_ttk            # modern Win11-style theme + dark mode (optional)
@@ -278,7 +279,11 @@ EXPORT_CROP_TIP = ("Keep only the rows inside a wavelength range, in every "
                    "column: the low and the high edge in nm. It applies to "
                    "this export alone, never to a Run, and it is not "
                    "remembered.")
-EXPORT_SYNC_NOTE = "These ticks also set what Run writes."
+# Data > Compare & quality: the repeat-spread check (U+00B1 is Latin-1 and
+# is drawn by Jost, OpenDyslexic and Arial alike)
+SPREAD_LABEL = "Show repeat spread (±1 SD)"
+EXPORT_SYNC_NOTE = ("The Columns ticks also set what Run writes. Analysis "
+                    "columns are for this export only.")
 EXPORT_NO_DATA_NOTE = "No traces loaded. Run a folder first."
 
 # Line-style and point-marker vocabularies. Both are display -> matplotlib
@@ -500,6 +505,8 @@ SHORTCUTS_TEXT = (
     "Ctrl+Y         Redo  (also Ctrl+Shift+Z)\n"
     "Ctrl+R         Reset 3D view\n"
     "Ctrl+Shift+C   Copy figure to clipboard\n"
+    "Ctrl+B         Band fit window\n"
+    "Ctrl+P         Pressure calculator (ruby)\n"
     "Click curve    Select it (highlight; defringe-compare target)\n"
     "Dbl-click      Solo that curve (again = restore)\n"
     "Click legend   Hide / show that trace\n"
@@ -528,6 +535,37 @@ SHORTCUTS_TEXT = (
     "keys are the numbers, the brackets, the arrows, +/- and 0. Esc\n"
     "also cancels a divider drag."
 )
+
+# The top bar's Tools menu: the two tool windows, with their keys
+TOOLS_TIP = ("Tool windows: Band fit (Ctrl+B) fits Gaussian, Lorentzian or "
+             "pseudo-Voigt bands to the loaded traces; the Pressure "
+             "calculator (Ctrl+P) turns a ruby R1 line into a pressure.")
+PRESSURE_APPLY_LABEL = "Add to notes"
+PRESSURE_APPLY_TIP = ("Copy 'P +/- sigma GPa' to the clipboard and add one "
+                      "dated line (R1 line, scale, temperature if given, "
+                      "result) to this folder's notes, then close (Alt+A "
+                      "or Enter). No trace is changed.")
+BANDFIT_NEEDS_DATA = ("Band fit needs loaded traces: Run a folder or load a "
+                      "previous run first.")
+
+# My notes, "This folder" scope: SPARTA_notes.txt in the run's output folder
+NOTES_SCOPES = (("general", "General"), ("folder", "This folder"))
+NOTES_SAVE_MS = 1200        # quiet time after the last keystroke, then save
+NOTES_NO_FOLDER = (
+    "Folder notes are a text file, SPARTA_notes.txt, that SPARTA keeps in "
+    "the output folder of a run, next to its CSVs.\n\n"
+    "Run a folder, or load a previous run, and its notes open here.")
+NOTES_SCOPE_TIPS = {
+    "general": "Your own scratchpad, the same in every folder, saved "
+               "between launches.",
+    "folder": "The notes of the folder now loaded: SPARTA_notes.txt in the "
+              "run's output folder (never in the raw data folder). Each Run "
+              "refreshes the run record at the end of the file and leaves "
+              "the rest as you wrote it."}
+EXPORT_NOTES_TIP = ("Copy the loaded folder's notes file, SPARTA_notes.txt, "
+                    "into the export folder. On when the notes hold "
+                    "something you wrote. A notes file already in that "
+                    "folder with other text is kept, not replaced.")
 
 REF_VIEWS = {"Absorbance reference": INFO_TEXT,
              "Panel guide": PANEL_GUIDE,
@@ -1530,6 +1568,9 @@ class App:
         b("<Control-Z>", lambda e: self._redo())   # Ctrl+Shift+Z
         b("<Control-r>", lambda e: self._reset_3d_view())
         b("<Control-Shift-C>", lambda e: self._copy_clipboard())
+        # the two tool windows (top bar > Tools); each opens once
+        b("<Control-b>", lambda e: (self._open_bandfit(), "break")[1])
+        b("<Control-p>", lambda e: (self._open_pressure_calc(), "break")[1])
         b("<F1>", lambda e: self._show_shortcuts_popup())
         b("<Key-1>", lambda e: self._hotkey_wf("off"))
         b("<Key-2>", lambda e: self._hotkey_wf("2D stacked"))
@@ -1793,6 +1834,10 @@ class App:
         self._cancel_auto_rescan()      # no timer may outlive the window
         self._sash_ghost(None)          # nor may a drag guide line
         self._save_user_notes()
+        try:
+            self._notes_wait()           # no notes save cut off mid-write
+        except Exception:
+            pass
         try:
             self.settings["geometry"] = self.root.winfo_geometry()
             self._save_settings()
@@ -3127,6 +3172,128 @@ class App:
         except tk.TclError:
             pass
         setattr(self, attr, None)
+        return None
+
+    # ---- tool windows: Band fit and the Pressure calculator -------------
+    def _tools_menu_items(self):
+        """Build (do not post) the top bar's Tools menu. Split out from
+        _tools_menu so the wiring can be checked without posting a
+        grabbing menu."""
+        m = tk.Menu(self.root, tearoff=0)
+        m.add_command(label="Band fit…", accelerator="Ctrl+B",
+                      command=self._open_bandfit)
+        m.add_command(label="Pressure calculator…", accelerator="Ctrl+P",
+                      command=self._open_pressure_calc)
+        return m
+
+    def _tools_menu(self):
+        """The Tools button: the menu, under the button."""
+        m = self._tools_menu_items()
+        b = getattr(self, "_tools_btn", None)
+        try:
+            if b is not None and b.winfo_ismapped():
+                x, y = b.winfo_rootx(), b.winfo_rooty() + b.winfo_height()
+            else:
+                x, y = self.root.winfo_pointerx(), self.root.winfo_pointery()
+            m.tk_popup(int(x), int(y))
+        except tk.TclError:
+            pass
+        finally:
+            try:
+                m.grab_release()
+            except tk.TclError:
+                pass
+        return "break"
+
+    def _status_note(self, text):
+        """Put one sentence on the status line under the plot. The next
+        status update (a redraw, a tab switch) puts the summary back."""
+        try:
+            self._status_full = str(text)
+            self._fit_center_bar()
+        except Exception:
+            pass
+
+    def _open_bandfit(self, _e=None):
+        """Band fit (Tools menu, Ctrl+B). One window: a second request
+        raises it. With nothing loaded it says so on the status line
+        instead of opening an empty window."""
+        if not self.results:
+            self._status_note(BANDFIT_NEEDS_DATA)
+            return None
+        try:
+            import bandfit_panel
+            return bandfit_panel.open_bandfit(self)
+        except Exception as e:
+            self._status_note("Band fit could not open: %s" % (e,))
+            self._logline("  ! Band fit could not open: %r" % (e,))
+            return None
+
+    def _open_pressure_calc(self, _e=None):
+        """The ruby Pressure calculator (Tools menu, Ctrl+P). Its Apply
+        button hands the result to _pressure_applied."""
+        try:
+            import pressure_dialog
+            return pressure_dialog.open_pressure_calculator(
+                self, on_apply=self._pressure_applied,
+                apply_label=PRESSURE_APPLY_LABEL,
+                apply_tip=PRESSURE_APPLY_TIP)
+        except Exception as e:
+            self._status_note("Pressure calculator could not open: %s"
+                              % (e,))
+            self._logline("  ! Pressure calculator could not open: %r"
+                          % (e,))
+            return None
+
+    @staticmethod
+    def _pressure_note_line(p, sigma, prov):
+        """The one notes line for a calculator result: R1, scale,
+        temperature when given, and the result."""
+        prov = prov or {}
+        parts = []
+        lam = prov.get("lambda_nm")
+        try:
+            parts.append("R1 %.3f nm" % float(lam))
+        except (TypeError, ValueError):
+            pass
+        if prov.get("scale_label"):
+            parts.append(str(prov["scale_label"]))
+        t = prov.get("temperature_K")
+        if t is not None:
+            try:
+                parts.append("T %g K" % float(t))
+            except (TypeError, ValueError):
+                pass
+        return ("Ruby pressure: %sP = %.2f +/- %.2f GPa"
+                % ("".join(s + ", " for s in parts), p, sigma))
+
+    def _pressure_applied(self, p, sigma, prov):
+        """The calculator's Apply: copy 'P +/- sigma GPa', add one dated
+        line to the folder notes, confirm with a toast. No trace's
+        pressure changes."""
+        res = "%.2f +/- %.2f GPa" % (p, sigma)
+        copied = True
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(res)
+        except tk.TclError:
+            copied = False
+        line = notes_store.dated(self._pressure_note_line(p, sigma, prov))
+        noted = self._notes_append(line)
+        bits = []
+        if copied:
+            bits.append("Copied %s" % res)
+        else:
+            bits.append(res)
+        if noted:
+            bits.append("added to the folder notes")
+        elif not self._notes_dir_get():
+            bits.append("no folder notes yet (Run or load a run first)")
+        else:
+            bits.append("the folder notes could not be saved")
+        msg = "; ".join(bits)
+        self._logline("Pressure calculator: " + line)
+        self._toast(msg)
         return None
 
     def _center_on_root(self, win, w, h):
@@ -4717,6 +4884,7 @@ class App:
             "run_state": getattr(self, "_last_run_state",
                                  ("Ready", "#2a8a4a")),
             "skipped_count": getattr(self, "_skipped_count", 0),
+            "notes_dir": getattr(self, "_notes_dir", None),
         }
 
     def _store_active(self):
@@ -4769,6 +4937,7 @@ class App:
             self._hide_raw_banner()
             self._build_trace_checks()
             self._apply_session_snapshot(s.get("snapshot"))
+            self._set_notes_dir(s.get("notes_dir"))
             disp = self._refresh_inspect_values()
             if disp and self.inspect_p.get() not in disp:
                 self.inspect_p.set(disp[0])
@@ -4807,6 +4976,7 @@ class App:
             self._surf_cache = {}
             self.smooth_params = dict(smoothing.DEFAULTS)
             self.last_out_dir = None
+            self._set_notes_dir(None)
             self._skipped_count = 0
             self._undo_stack = []
             self._redo_stack = []
@@ -5324,6 +5494,16 @@ class App:
         self.redo_btn.pack(side="left")
         Tooltip(self.undo_btn, "Undo the last change (Ctrl+Z).")
         Tooltip(self.redo_btn, "Redo (Ctrl+Y).")
+        # Tools: the two tool windows, first item of the right-hand
+        # cluster. It lives in the Undo frame, so NUKE's slide-left bound
+        # (_size_nuke reads that frame's left edge) keeps clear of it.
+        # Compact: the same height as Undo / Redo.
+        self._tools_btn = ttk.Button(urf, text="Tools ▾",
+                                     style="Compact.TButton",
+                                     command=self._tools_menu)
+        self._tools_btn.pack(side="left", padx=(0, 2 * PAD_X),
+                             before=self.undo_btn)
+        Tooltip(self._tools_btn, TOOLS_TIP)
         # NUKE: hard session reset, centered prominently on the top bar
         # drawn like the other primaries (same 4 px corners) but keeping
         # its deliberate fixed 13 pt siren-red look; the 2 px darker edge
@@ -5343,6 +5523,13 @@ class App:
         self.root.after(50, self._size_nuke)
         top.bind("<Configure>", lambda e: self._size_nuke())
         urf.bind("<Configure>", lambda e: self._size_nuke())
+        # A window sized BEFORE the App is built lays the bar out while it
+        # is still unmapped: every <Configure> then lands on the
+        # height-only branch of _size_nuke, NUKE keeps the centred place()
+        # from here, and nothing fires again once the bar maps at the same
+        # size, so NUKE sat over the right-hand cluster. Mapping re-runs it.
+        urf.bind("<Map>", lambda e: self._size_nuke(), add="+")
+        top.bind("<Map>", lambda e: self._size_nuke(), add="+")
         Tooltip(self.nuke_btn,
                 "Reset everything to a fresh start: clears loaded data, the plot, "
                 "the folders, the log, and all controls back to defaults. Your "
@@ -5834,7 +6021,26 @@ class App:
                        "typeface for the aligned tables and My notes. "
                        "It is a zoom on top of the app-wide text size, "
                        "which lives in the top bar's Settings panel.")
+        # My notes scope: General (the settings scratchpad, as before) or
+        # This folder (SPARTA_notes.txt in the loaded run's output folder).
+        # The row packs only while My notes is the view.
+        _sc0 = self.settings.get("notes_scope", "general")
+        self.notes_scope = tk.StringVar(
+            value=(_sc0 if _sc0 in dict(NOTES_SCOPES) else "general"))
+        srow = ttk.Frame(gf)
+        self._notes_scope_row = srow
+        self._lbl(srow, text="Scope").pack(side="left")
+        self._notes_scope_btns = {}
+        self._notes_scope_tips = {}
+        for val, txt in NOTES_SCOPES:
+            rb = ttk.Radiobutton(srow, text=txt, value=val,
+                                 variable=self.notes_scope,
+                                 command=self._on_notes_scope)
+            rb.pack(side="left", padx=(PAD_X, 0))
+            self._notes_scope_btns[val] = rb
+            self._notes_scope_tips[val] = Tooltip(rb, NOTES_SCOPE_TIPS[val])
         rw = ttk.Frame(gf); rw.pack(fill="both", expand=True)
+        self._ref_row = rw
         self.ref = tk.Text(rw, height=24, wrap="word", relief="flat",
                            font=self._guide_mono_font())
         self._tk_widgets.append(self.ref)
@@ -5843,6 +6049,7 @@ class App:
         rsb.pack(side="right", fill="y")
         self.ref.pack(side="left", fill="both", expand=True)
         self.ref.bind("<FocusOut>", lambda e: self._save_user_notes())
+        self.ref.bind("<<Modified>>", self._notes_on_modified, add="+")
         self._retint_ref()           # tags exist before the first render
         self._set_reference()
 
@@ -6344,11 +6551,18 @@ class App:
             self._save_settings()
         self.ref.config(state="normal")
         self.ref.delete("1.0", "end")
+        self._notes_shown = None
+        self._show_notes_scope(kind == "My notes")
         if kind == "My notes":
+            if self._notes_scope_get() == "folder":
+                self._fill_folder_notes()
+                return
+            self._notes_shown = "general"
             self.ref.insert("1.0", self.settings.get(
                 "user_notes",
                 "Your notes live here and are saved between launches.\n"
                 "Sample list, gasket sizes, beamline phone numbers, todos\u2026"))
+            self._notes_quiet_modified()
             return  # stays editable
         # through the shared filler, not a second copy of its loop: the
         # hanging indents and the half-height gap of R20 3b are IN that
@@ -6357,14 +6571,384 @@ class App:
         self.ref.config(state="disabled")
 
     def _save_user_notes(self):
-        """Persist the 'My notes' text (no-op while a read-only view shows)."""
+        """Persist the 'My notes' text (no-op while a read-only view shows).
+
+        General scope: the settings file, as always. This folder: the
+        folder's notes file, now (the debounced save is cancelled)."""
         if getattr(self, "_ref_prev", None) != "My notes":
             return
+        shown = getattr(self, "_notes_shown", "general")
+        if shown == "folder":
+            self._notes_flush(sync=True)
+            return
+        if shown != "general":
+            return                   # the no-folder hint is not notes
         try:
             self.settings["user_notes"] = self.ref.get("1.0", "end-1c")
             self._save_settings()
         except Exception:
             pass
+
+    # ---- folder notes (My notes > This folder) ---------------------------
+    # The file is the user's: notes_store reads and writes it (atomic, line
+    # endings and stray bytes kept). The folder is the loaded run's OUTPUT
+    # folder, and a folder is only ever written when it holds processed
+    # CSVs, so a raw data folder can never receive one.
+    def _notes_scope_get(self):
+        try:
+            v = self.notes_scope.get()
+        except (AttributeError, tk.TclError):
+            return "general"
+        return v if v in dict(NOTES_SCOPES) else "general"
+
+    def _notes_dir_get(self):
+        return getattr(self, "_notes_dir", None)
+
+    @staticmethod
+    def _notes_folder_ok(d):
+        """True for an existing folder that holds processed CSVs: a run's
+        output folder, never a raw data folder."""
+        if not d:
+            return False
+        try:
+            if not os.path.isdir(d):
+                return False
+            for n in os.listdir(d):
+                low = n.lower()
+                if low.endswith("_absorbance.csv") \
+                        and not low.endswith("_absorbance_notch.csv"):
+                    return True
+        except OSError:
+            return False
+        return False
+
+    def _show_notes_scope(self, on):
+        row = getattr(self, "_notes_scope_row", None)
+        if row is None:
+            return
+        try:
+            if on and not row.winfo_manager():
+                row.pack(fill="x", pady=PAD_TIGHT,
+                         **self._before_packed(getattr(self, "_ref_row",
+                                                       None)))
+            elif not on and row.winfo_manager():
+                row.pack_forget()
+        except tk.TclError:
+            pass
+        self._notes_scope_tip_refresh()
+
+    def _notes_scope_tip_refresh(self):
+        tip = (getattr(self, "_notes_scope_tips", None) or {}).get("folder")
+        if tip is None:
+            return
+        d = self._notes_dir_get()
+        tip.text = NOTES_SCOPE_TIPS["folder"] + (
+            "\n\nNow: %s" % notes_store.path_for(d) if d
+            else "\n\nNo run is loaded yet.")
+
+    def _on_notes_scope(self):
+        """The scope switch: keep what is shown, then show the other."""
+        scope = self._notes_scope_get()
+        if self.settings.get("notes_scope") != scope:
+            self.settings["notes_scope"] = scope
+            self._save_settings()
+        self._set_reference()
+        self._log_action("My notes: %s" % dict(NOTES_SCOPES)[scope])
+
+    def _notes_quiet_modified(self):
+        try:
+            self.ref.edit_reset()
+            self.ref.edit_modified(False)
+        except (AttributeError, tk.TclError):
+            pass
+
+    @staticmethod
+    def _notes_display(text):
+        """File text as the Text widget shows it: LF only, and a byte that
+        is not UTF-8 as U+FFFD (Tcl cannot hold a lone surrogate)."""
+        t = (text or "").replace("\r\n", "\n")
+        try:
+            t.encode("utf-8")
+        except UnicodeEncodeError:
+            t = t.encode("utf-8", "surrogateescape").decode("utf-8",
+                                                            "replace")
+        return t
+
+    def _fill_folder_notes(self):
+        """Show the folder notes (or the hint when no run is loaded)."""
+        d = self._notes_dir_get()
+        if not d:
+            self.ref.insert("1.0", NOTES_NO_FOLDER)
+            self.ref.config(state="disabled")
+            self._notes_shown = "nofolder"
+            return
+        text = getattr(self, "_notes_text", None)
+        if text is None:
+            text = notes_store.template()
+        self._notes_nl = "\r\n" if "\r\n" in text else "\n"
+        disp = self._notes_display(text)
+        self.ref.insert("1.0", disp)
+        self._notes_disp = self.ref.get("1.0", "end-1c")
+        self._notes_quiet_modified()
+        self._notes_shown = "folder"
+
+    def _notes_refill(self):
+        """Re-show the folder notes after the program changed them,
+        keeping the scroll position and the cursor."""
+        if getattr(self, "_ref_prev", None) != "My notes" \
+                or self._notes_scope_get() != "folder":
+            return
+        try:
+            top = self.ref.yview()[0]
+            ins = self.ref.index("insert")
+        except (AttributeError, tk.TclError):
+            top, ins = 0.0, "1.0"
+        try:
+            self.ref.config(state="normal")
+            self.ref.delete("1.0", "end")
+            self._notes_shown = None
+            self._fill_folder_notes()
+            self.ref.mark_set("insert", ins)
+            self.ref.yview_moveto(top)
+        except tk.TclError:
+            pass
+
+    def _notes_on_modified(self, _e=None):
+        """Every edit of the folder notes restarts one save timer."""
+        try:
+            if not self.ref.edit_modified():
+                return
+            self.ref.edit_modified(False)
+        except (AttributeError, tk.TclError):
+            return
+        if getattr(self, "_notes_shown", None) != "folder":
+            return
+        self._notes_cancel_job()
+        try:
+            self._notes_job = self.root.after(
+                NOTES_SAVE_MS, lambda: self._notes_flush(sync=False))
+        except tk.TclError:
+            self._notes_job = None
+
+    def _notes_cancel_job(self):
+        job = getattr(self, "_notes_job", None)
+        self._notes_job = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except (ValueError, tk.TclError):
+                pass
+
+    def _notes_from_widget(self):
+        """(display text, file text) of what the Text holds now."""
+        disp = self.ref.get("1.0", "end-1c")
+        text = disp
+        if getattr(self, "_notes_nl", "\n") == "\r\n":
+            text = disp.replace("\n", "\r\n")
+        return disp, text
+
+    def _notes_flush(self, sync=True):
+        """Save the folder notes if the Text holds an edit. A template
+        nobody has touched is never written."""
+        self._notes_cancel_job()
+        d = self._notes_dir_get()
+        if getattr(self, "_notes_shown", None) != "folder" or not d:
+            return None
+        try:
+            disp, text = self._notes_from_widget()
+        except (AttributeError, tk.TclError):
+            return None
+        if disp == getattr(self, "_notes_disp", None):
+            return None
+        if getattr(self, "_notes_text", None) is None \
+                and notes_store.is_empty(text):
+            return None
+        self._notes_disp = disp
+        self._notes_text = text
+        return self._notes_write(d, text, sync=sync)
+
+    def _notes_lock_get(self):
+        lk = getattr(self, "_notes_lock", None)
+        if lk is None:
+            lk = self._notes_lock = threading.Lock()
+        return lk
+
+    def _notes_do_write(self, d, text, seq):
+        """The write itself (any thread). A request older than one already
+        on disk is dropped, so a slow save never undoes a newer one."""
+        with self._notes_lock_get():
+            if seq <= getattr(self, "_notes_done_seq", 0):
+                return None
+            try:
+                if not self._notes_folder_ok(d):
+                    raise OSError("not a run output folder: %s" % d)
+                notes_store.write(d, text)
+            except OSError as e:
+                return e
+            self._notes_done_seq = seq
+        return None
+
+    def _notes_write(self, d, text, sync=True):
+        """Write the notes file. sync=False hands the write to a thread
+        (the debounced save); failures land on the status line, never in a
+        box. Returns True when a sync write succeeded."""
+        self._notes_seq = getattr(self, "_notes_seq", 0) + 1
+        seq = self._notes_seq
+        self._notes_lock_get()
+        if sync:
+            err = self._notes_do_write(d, text, seq)
+            self._notes_report(err)
+            return err is None
+        q = getattr(self, "_notes_q", None)
+        if q is None:
+            q = self._notes_q = queue.Queue()
+
+        def job():
+            q.put(self._notes_do_write(d, text, seq))
+        th = threading.Thread(target=job, daemon=True)
+        th.start()
+        self._notes_threads = [t for t in getattr(self, "_notes_threads", [])
+                               if t.is_alive()] + [th]
+        self._notes_poll()
+        return None
+
+    def _notes_poll(self):
+        q = getattr(self, "_notes_q", None)
+        while q is not None:
+            try:
+                self._notes_report(q.get_nowait())
+            except queue.Empty:
+                break
+        if any(t.is_alive() for t in getattr(self, "_notes_threads", [])):
+            try:
+                self.root.after(100, self._notes_poll)
+            except tk.TclError:
+                pass
+
+    def _notes_report(self, err):
+        if err is None:
+            return
+        msg = "Folder notes not saved: %s" % (err,)
+        self._status_note(msg)
+        self._logline("  ! " + msg)
+
+    def _notes_wait(self, timeout=5.0):
+        """Let a save still in flight finish (tests, close)."""
+        for t in list(getattr(self, "_notes_threads", [])):
+            t.join(timeout)
+        self._notes_poll()
+
+    def _set_notes_dir(self, d):
+        """Point the folder notes at `d` (a run's output folder, or None).
+        The notes on show are saved first; the new folder's file is read
+        if it has one. A folder that holds no processed CSVs is refused."""
+        try:
+            self._save_user_notes()
+        except Exception:
+            pass
+        self._notes_wait()
+        d = os.path.abspath(d) if d and self._notes_folder_ok(d) else None
+        self._notes_dir = d
+        self._notes_text = None
+        self._notes_disp = None
+        if d:
+            try:
+                self._notes_text = notes_store.read(d)
+            except OSError as e:
+                self._notes_report(e)
+        self._notes_scope_tip_refresh()
+        self._notes_refill()
+        return d
+
+    def _notes_current(self):
+        """The folder notes text as it stands, the unsaved edit included;
+        None when no run is loaded or it has no notes file and no edit."""
+        if not self._notes_dir_get():
+            return None
+        if getattr(self, "_notes_shown", None) == "folder":
+            try:
+                disp, text = self._notes_from_widget()
+                if disp != getattr(self, "_notes_disp", None):
+                    return text
+            except (AttributeError, tk.TclError):
+                pass
+        return getattr(self, "_notes_text", None)
+
+    def _notes_have_text(self):
+        return not notes_store.is_empty(self._notes_current())
+
+    def _notes_append(self, line):
+        """Add one line to the folder notes (above the run record) and
+        save now. False when no run is loaded or the write failed."""
+        d = self._notes_dir_get()
+        if not d:
+            return False
+        self._notes_flush(sync=True)
+        text = getattr(self, "_notes_text", None)
+        if text is None:
+            text = notes_store.template()
+        text = notes_store.append_line(text, line)
+        self._notes_text = text
+        ok = self._notes_write(d, text, sync=True)
+        self._notes_refill()
+        return bool(ok)
+
+    def _notes_after_load(self, results, skipped, dest, cancelled,
+                          wrote_reduction):
+        """A Run or a load finished: follow its folder, and after a Run
+        that reduced the folder, refresh the run record."""
+        if wrote_reduction is False:
+            # viewer mode: the traces came from the input folder itself
+            d = self.in_var.get().strip()
+        else:
+            d = dest
+        d = self._set_notes_dir(d)
+        if not (d and wrote_reduction and results and not cancelled):
+            return
+        text = getattr(self, "_notes_text", None)
+        if text is None:
+            text = notes_store.template()
+        block = notes_store.provenance_block(
+            APP_VERSION, self.in_var.get().strip(), datetime.datetime.now(),
+            len(results), len(skipped or ()))
+        text = notes_store.set_provenance(text, block)
+        self._notes_text = text
+        self._notes_write(d, text, sync=True)
+        self._notes_refill()
+
+    def _export_notes(self, folder):
+        """Copy the folder notes into an export folder. Returns the path
+        written, or None (nothing to copy, the same folder, or a notes file
+        of other text already there, which is kept)."""
+        self._notes_flush(sync=True)
+        self._notes_wait()
+        src = self._notes_dir_get()
+        if not src:
+            return None
+        try:
+            text = notes_store.read(src)
+        except OSError as e:
+            self._logline("  NOTES  could not read %s: %r"
+                          % (notes_store.FILENAME, e))
+            return None
+        if text is None:
+            return None
+        if os.path.normcase(os.path.abspath(folder)) == \
+                os.path.normcase(os.path.abspath(src)):
+            return None
+        try:
+            have = notes_store.read(folder)
+            if have is not None and have != text \
+                    and not notes_store.is_empty(have):
+                self._logline("  NOTES  kept the %s already in %s"
+                              % (notes_store.FILENAME, folder))
+                return None
+            p = notes_store.write(folder, text)
+        except OSError as e:
+            self._logline("  NOTES  copy failed: %r" % (e,))
+            return None
+        self._logline("  NOTES  %s -> %s" % (notes_store.FILENAME, folder))
+        return p
 
     # ---- center pane: plot canvas + toolbar + cursor readout -------------
     def _on_wheel(self, e):
@@ -14863,6 +15447,19 @@ class App:
             self._logline("Run cancelled: no data files were written.")
         elif wrote_reduction is False and results:
             self._logline("Viewer mode: nothing written.")
+        # folder notes follow the folder; a Run refreshes their run record
+        try:
+            self._notes_after_load(results, skipped, dest, cancelled,
+                                   wrote_reduction)
+        except Exception as e:
+            self._logline("  ! folder notes: %r" % (e,))
+        # an open Band fit window picks up the new traces
+        bfv = getattr(self, "_bandfit_view", None)
+        if bfv is not None:
+            try:
+                bfv._refresh_traces_redraw()
+            except Exception:
+                pass
         # A folder's notes are not a failed read. The bundled demo ships
         # a README.txt, so the first Run a new user ever pressed opened
         # with SPARTA warning that SPARTA could not read a SPARTA file
@@ -16302,13 +16899,14 @@ class App:
                  "near zero."),
         "mask": ("Shade the wavelengths where the absorbance cannot be "
                  "trusted, in gray behind the traces, one legend entry per "
-                 "reason: weak reference light, sample at the dark noise "
-                 "floor, saturated, or missing. The mask is the selected "
-                 "trace's (Inspect: the inspected one); with no selection, "
-                 "the points flagged in at least half the shown traces. A "
-                 "trace loaded from a processed folder without its raw "
-                 "channels is checked for missing and saturated points "
-                 "only."),
+                 "reason, named as in the legend: %s. The mask is the "
+                 "selected trace's (Inspect: the inspected one); with no "
+                 "selection, the points flagged in at least half the shown "
+                 "traces. A trace loaded from a processed folder without "
+                 "its raw channels is checked for %s and %s points only."
+                 % (", ".join(specops.REASON_NAMES[1:]),
+                    specops.REASON_NAMES[1],
+                    specops.REASON_NAMES[-1])),
         "spread": ("Draw a band of plus and minus one standard deviation "
                    "of the retakes (_2, _3 files) around each trace that "
                    "has two or more, in the trace's color. Absorbance "
@@ -16351,7 +16949,7 @@ class App:
         mk.pack(anchor="w", pady=PAD_ROW)
         self._mask_check = mk
         self._cmp_tips["mask"] = Tooltip(mk, self.CMP_TIPS["mask"])
-        sp = ttk.Checkbutton(cq, text="Show repeat spread (+/- 1 SD)",
+        sp = ttk.Checkbutton(cq, text=SPREAD_LABEL,
                              variable=self.spread_on, command=self._redraw)
         sp.pack(anchor="w", pady=PAD_ROW)
         self._spread_check = sp
@@ -16402,8 +17000,8 @@ class App:
             out = {"ref": why, "mask": why, "spread": why}
             return out
         if not is_abs:
-            out["ref"] = out["spread"] = ("Absorbance only. Set Y data to "
-                                          "absorbance (Plot mode).")
+            out["ref"] = out["spread"] = ("Absorbance only. Set Y axis to "
+                                          "absorbance.")
         if out["spread"] is None:
             if self._ref_chosen():
                 out["spread"] = "Off while a reference is chosen."
@@ -16589,10 +17187,30 @@ class App:
             shown = [x for x in shown if x["label"] in qmap]
             if not shown:
                 return
-        branches = set(self._branch_of(x) for x in shown)
-        c_only = len(branches) > 1
-        if c_only:
-            shown = [x for x in shown if self._branch_of(x) == "C"]
+        # More than one branch on show: draw one. Compression when it has a
+        # trace with a series value, else the first branch that has one.
+        order = []
+        for x in shown:
+            b = self._branch_of(x)
+            if b not in order:
+                order.append(b)
+        one_branch = None
+        if len(order) > 1:
+            if "C" in order:
+                order.remove("C")
+                order.insert(0, "C")
+
+            def _has_p(rec):
+                try:
+                    return bool(np.isfinite(float(rec.get("pressure_val"))))
+                except (TypeError, ValueError):
+                    return False
+            one_branch = order[0]
+            for b in order:
+                if any(_has_p(x) for x in shown if self._branch_of(x) == b):
+                    one_branch = b
+                    break
+            shown = [x for x in shown if self._branch_of(x) == one_branch]
         use_sm = chan == "absorbance" and bool(self.show_smooth.get())
 
         def _y(rec):
@@ -16642,8 +17260,11 @@ class App:
         self._last_cbar = cb
         self.ax.set_xlim(float(xe[0]), float(xe[-1]))
         self.ax.set_ylim(float(pe[0]), float(pe[-1]))
-        if c_only:
-            self.ax.text(0.99, 0.99, "Compression branch only",
+        if one_branch is not None:
+            self.ax.text(0.99, 0.99,
+                         "%s branch only" % {
+                             "C": "Compression", "D": "Decompression"}.get(
+                             one_branch, str(one_branch)),
                          transform=self.ax.transAxes, ha="right", va="top",
                          fontsize=7, color=self._mpl_colors()[1], alpha=0.8)
 
@@ -23329,6 +23950,7 @@ class App:
             return
         # data + caches
         self.results = []
+        self._set_notes_dir(None)        # the notes on show are saved first
         self.smooth_params = dict(smoothing.DEFAULTS); self.smooth_cache.clear()
         self.notch_cache.clear(); self._nt_cache.clear()
         if hasattr(self, "trace_frame"):
@@ -24018,8 +24640,14 @@ class App:
                     extra.append((fhdr, np.asarray(
                         formulas.evaluate_quantity(
                             q, self._formula_columns(r)), float)))
+                whole = []
                 if awant:
-                    extra += self._analysis_columns_for(r, awant, aref)
+                    acols = self._analysis_columns_for(r, awant, aref)
+                    extra += acols
+                    # Valid (1/0) and N_repeats are written as whole numbers
+                    whole = [h for h, _v in acols
+                             if h == REPEAT_COLUMNS[2]
+                             or h == self._valid_header()]
                 rec = dict(r)
                 if crop is not None:
                     mask = (wl >= crop[0]) & (wl <= crop[1])
@@ -24041,7 +24669,8 @@ class App:
                 taken.add(self._abs_csv_name(rec, branch))
                 p = engine.write_absorbance_csv(rec, folder,
                                                 extra=(extra or None),
-                                                branch=branch)
+                                                branch=branch,
+                                                int_columns=(whole or None))
                 out["paths"].append(p)
                 if extra and not headers:
                     headers = [h for h, _v in extra]
@@ -24225,6 +24854,14 @@ class App:
                 "Where the CSVs go. It opens on the last Run's output "
                 "folder, then on the Output folder, then on the Input "
                 "folder.")
+        # the loaded folder's notes file travels with the CSVs on request
+        self.exp_notes = tk.BooleanVar(value=self._notes_have_text())
+        self._export_notes_check = ttk.Checkbutton(
+            dst.body, text="Include notes file", variable=self.exp_notes)
+        self._export_notes_check.pack(anchor="w", pady=PAD_ROW)
+        Tooltip(self._export_notes_check, EXPORT_NOTES_TIP)
+        if self._notes_current() is None:
+            self._export_notes_check.configure(state="disabled")
 
         self._export_note = self._lbl(
             main, text=(EXPORT_SYNC_NOTE if self.results
@@ -24395,11 +25032,16 @@ class App:
                       % (n, len(self.results), with_cols, folder))
         self._provenance(folder, "data_files", res["params"],
                          files=res["paths"])
+        notes_p = None
+        if self._safe_get(getattr(self, "exp_notes", None), False):
+            notes_p = self._export_notes(folder)
+        res["notes"] = notes_p
         # the line carries the folder's own name; the full path is in the
         # log line above, where a long path costs the panel nothing
-        line = ("%d trace%s -> %d CSV(s)%s -> %s"
+        line = ("%d trace%s -> %d CSV(s)%s%s -> %s"
                 % (len(self.results),
                    "" if len(self.results) == 1 else "s", n, with_cols,
+                   " + notes" if notes_p else "",
                    os.path.basename(os.path.normpath(folder)) or folder))
         self._export_say(line, STATE)
         self._show_status(self._data_status, line, STATE)

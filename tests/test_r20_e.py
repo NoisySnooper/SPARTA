@@ -171,7 +171,8 @@ def test_the_dialog_opens_from_all_three_places(a):
                     app.EXPORT_ROW_LABELS[k]
                     for k in app.EXPORT_ROW_ORDER] + ["Crop"] + [
                     app.ANALYSIS_LABELS[k]
-                    for k in app.ANALYSIS_COLUMN_ORDER]
+                    for k in app.ANALYSIS_COLUMN_ORDER] + [
+                    "Include notes file"]
                 # the SAME variables, so a tick here is a tick there
                 a.export_products["smoothed"].set(True)
                 assert "selected" in a._export_checks["smoothed"].state()
@@ -522,7 +523,8 @@ def test_a_run_rewrites_its_csvs_with_the_ticked_columns(a, tmp_path):
     assert len([n for n in names if n.endswith("_absorbance.csv")]) == 3
     assert not [n for n in names if n.endswith("_absorbance_notch.csv")]
     assert "cd_tagged" not in names
-    head = _head(os.path.join(str(dest), names[0]))
+    csvs = [n for n in names if n.endswith("_absorbance.csv")]
+    head = _head(os.path.join(str(dest), csvs[0]))
     assert head == BASE + list(app.NOTCH_COLUMNS)
     txt = a.log.get("1.0", "end")
     assert ("Run wrote 3 CSV(s) with Absorbance_notch, Background_notch, "

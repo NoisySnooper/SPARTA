@@ -3,6 +3,7 @@ figures as the program.
 
     python cli.py reduce FOLDER [--out DIR] [-v]
     python cli.py export FOLDER --out DIR [--columns a,b,c] [--crop LO,HI]
+                         [--notes | --no-notes]
     python cli.py figure FOLDER --out FILE.(png|pdf|svg) [--preset FILE]
                          [--size WxH] [--dpi N]
 
@@ -293,15 +294,21 @@ def cmd_export(args):
             a.crop_on.set(False)
         # the Export dialog's destination box, then its Export button
         a._export_dest = tk.StringVar(master=h.root, value=out)
+        # the dialog's "Include notes file": on when the notes hold text
+        want_notes = getattr(args, "notes", None)
+        if want_notes is None:
+            want_notes = bool(a._notes_have_text())
+        a.exp_notes = tk.BooleanVar(master=h.root, value=bool(want_notes))
         res = a._export_dialog_write()
         for p in h.problems():
             sys.stderr.write("note: %s\n" % p)
         if res is None:
             raise CliError("export wrote nothing to %s" % out)
         cols = res["columns"]
-        print("Exported %d CSV(s) from %d trace(s)%s -> %s"
+        print("Exported %d CSV(s) from %d trace(s)%s%s -> %s"
               % (len(res["paths"]), n,
-                 (" with " + ", ".join(cols)) if cols else "", out))
+                 (" with " + ", ".join(cols)) if cols else "",
+                 " + notes" if res.get("notes") else "", out))
     finally:
         h.close()
     return EXIT_OK
@@ -420,6 +427,13 @@ def build_parser():
                         "program's shipped ticks)" % ",".join(COLUMN_NAMES))
     e.add_argument("--crop", type=_parse_crop, metavar="LO,HI",
                    help="keep only rows between LO and HI nm")
+    nt = e.add_mutually_exclusive_group()
+    nt.add_argument("--notes", dest="notes", action="store_true",
+                    default=None,
+                    help="copy FOLDER's notes file (SPARTA_notes.txt) into "
+                         "the destination (default: when it holds notes)")
+    nt.add_argument("--no-notes", dest="notes", action="store_false",
+                    help="do not copy the notes file")
     e.set_defaults(func=cmd_export)
 
     f = sub.add_parser(

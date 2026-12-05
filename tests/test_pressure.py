@@ -377,3 +377,25 @@ def test_dialog_follows_theme_switch():
             calc.close()
             a.theme_mode.set(was)
             ROOT.update_idletasks()
+
+
+@gui
+def test_dialog_apply_label_and_tip():
+    """The program names what its callback does; the default text stays."""
+    import pressure_dialog as PD
+    a = shared_app()
+    with offscreen(a):
+        calc = PD.open_pressure_calculator(a, on_apply=lambda *x: None)
+        try:
+            assert str(calc.apply_btn.cget("text")) == PD.APPLY_LABEL
+            assert calc.apply_tip == PD.TIP_APPLY
+        finally:
+            calc.close()
+        calc = PD.open_pressure_calculator(
+            a, on_apply=lambda *x: None, apply_label="Add to notes",
+            apply_tip="Adds one line to the notes.")
+        try:
+            assert str(calc.apply_btn.cget("text")) == "Add to notes"
+            assert calc.apply_tip == "Adds one line to the notes."
+        finally:
+            calc.close()

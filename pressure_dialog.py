@@ -44,6 +44,8 @@ TIP_COPY = "Copy the result line to the clipboard (Alt+C)."
 TIP_APPLY = ("Use this pressure for a trace. The program asks which trace "
              "(Alt+A or Enter).")
 TIP_CLOSE = "Close the calculator (Esc)."
+#: The Apply button's default text; the program may pass its own.
+APPLY_LABEL = "Apply to trace…"
 
 
 def _mod(app):
@@ -90,9 +92,11 @@ def format_result(p, sigma):
 class PressureCalculator(object):
     """State and widgets of one open calculator window."""
 
-    def __init__(self, app, on_apply=None):
+    def __init__(self, app, on_apply=None, apply_label=None, apply_tip=None):
         self.app = app
         self.on_apply = on_apply
+        self.apply_label = apply_label or APPLY_LABEL
+        self.apply_tip = apply_tip or TIP_APPLY
         self.result = None          # (P, sigma, prov) or None
         last = getattr(app, "_pressure_last", None) or {}
         self.v_lambda = tk.StringVar(value=last.get("lambda", ""))
@@ -210,10 +214,9 @@ class PressureCalculator(object):
         self.close_btn = ttk.Button(bar, text="Close", command=self.close)
         self.close_btn.pack(side="right")
         _tip(a, self.close_btn, TIP_CLOSE)
-        self.apply_btn = a._brand_button(bar, "Apply to trace…",
-                                         self.apply)
+        self.apply_btn = a._brand_button(bar, self.apply_label, self.apply)
         self.apply_btn.pack(side="left")
-        _tip(a, self.apply_btn, TIP_APPLY)
+        _tip(a, self.apply_btn, self.apply_tip)
         self.copy_btn = ttk.Button(bar, text="Copy", command=self.copy,
                                    underline=0)
         self.copy_btn.pack(side="left", padx=(PAD_X, 0))
@@ -424,12 +427,15 @@ class PressureCalculator(object):
             self.app._pressure_calc = None
 
 
-def open_pressure_calculator(app, on_apply=None):
+def open_pressure_calculator(app, on_apply=None, apply_label=None,
+                             apply_tip=None):
     """Open (or raise) the calculator. Returns the PressureCalculator.
 
     ``on_apply(pressure_GPa, sigma_GPa, provenance_dict)`` is called by
-    "Apply to trace..."; return False from it to keep the window open.
-    Without a callback the Apply button stays disabled."""
+    the Apply button; return False from it to keep the window open.
+    Without a callback the Apply button stays disabled. ``apply_label``
+    and ``apply_tip`` replace the button's text ("Apply to trace...") and
+    tooltip, so the button can say what the program's callback does."""
     cur = getattr(app, "_pressure_calc", None)
     if cur is not None:
         try:
@@ -442,7 +448,8 @@ def open_pressure_calculator(app, on_apply=None):
                 return cur
         except tk.TclError:
             pass
-    calc = PressureCalculator(app, on_apply)
+    calc = PressureCalculator(app, on_apply, apply_label=apply_label,
+                              apply_tip=apply_tip)
     app._pressure_calc = calc
     try:
         calc.win.grab_set()

@@ -1004,7 +1004,8 @@ ABSORBANCE_BASE_COLUMNS = ["Wavelength_nm", "Wavenumber_cm-1", "Absorbance",
                            "Dark", "Background", "Sample"]
 
 
-def write_absorbance_csv(result, out_dir, extra=None, branch=None):
+def write_absorbance_csv(result, out_dir, extra=None, branch=None,
+                         int_columns=None):
     """Write one result dict to {DAC}_{SAMPLE}_{PRESSURE}[_C|_D]_absorbance.csv.
 
     Only the latest retake of a group reaches this writer (process_group),
@@ -1016,13 +1017,16 @@ def write_absorbance_csv(result, out_dir, extra=None, branch=None):
     That is how R20 puts every ticked product -- the notch columns, the
     smoothed ones, a formula's values -- into the trace's ONE file.  A column
     whose length does not match the trace is a caller bug and raises.
+    `int_columns` names the extra columns to write as whole numbers (the
+    1/0 Valid flag, the N_repeats count): 1, 0, 3 rather than 1.0, 0.0,
+    3.0. Every other extra column is converted to float64 as before.
 
     `branch` forces the name's letter: None keeps today's rule (the letter
     the raw file names carried, result["branch_tag"]), "C" or "D" puts that
     letter on the name whatever the record says.  The record is never
     mutated, so the caller's copy still reports where its data came from.
 
-    With extra=None and branch=None the bytes are the pre-R20 writer's, value
+    With extra=None, branch=None and int_columns=None the bytes are the pre-R20 writer's, value
     for value: utf-8, the csv module, one header row, blank cell for NaN.
     Returns the path written.
     """
@@ -1036,8 +1040,21 @@ def write_absorbance_csv(result, out_dir, extra=None, branch=None):
     cols = [result["wl"], result["wn"], result["absorbance"],
             result["dark_c"], result["bg_c"], result["samp_c"]]
     n = len(result["wl"])
+    whole = set(int_columns or ())
     for name, arr in (extra or ()):
-        arr = np.asarray(arr, float)
+        if name in whole:
+            # a whole-number column (a 1/0 flag, a count): 1, 0, 3, never
+            # 1.0, 0.0, 3.0. A value that is not finite stays a blank cell.
+            f = np.asarray(arr, float)
+            if f.shape == (n,) and not np.isfinite(f).all():
+                arr = [("" if not np.isfinite(v) else int(v))
+                       for v in f.tolist()]
+                header.append(name)
+                cols.append(arr)
+                continue
+            arr = f.astype(np.int64)
+        else:
+            arr = np.asarray(arr, float)
         if arr.shape != (n,):
             raise ValueError("extra column %r has %s values, the trace has %d"
                              % (name, "x".join(str(d) for d in arr.shape), n))

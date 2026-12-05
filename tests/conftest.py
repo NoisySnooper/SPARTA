@@ -107,13 +107,48 @@ def quiesce(a):
         pass
 
 
+class _FakeClipboard(object):
+    """An in-memory clipboard, so no test ever reads or writes the user's.
+
+    Installed on tk.Misc, the class every widget inherits the clipboard
+    methods from: the root, and a dialog that copies through its own
+    Toplevel (the pressure calculator's Copy), land in the same place."""
+
+    def __init__(self):
+        self.text = ""
+
+    def install(self):
+        fake = self
+
+        def clipboard_clear(_w, **_kw):
+            fake.text = ""
+
+        def clipboard_append(_w, string, **_kw):
+            fake.text += str(string)
+
+        def clipboard_get(_w, **_kw):
+            if not fake.text:
+                raise tk.TclError("CLIPBOARD selection doesn't exist or "
+                                  "form \"STRING\" not defined")
+            return fake.text
+
+        tk.Misc.clipboard_clear = clipboard_clear
+        tk.Misc.clipboard_append = clipboard_append
+        tk.Misc.clipboard_get = clipboard_get
+
+
+CLIPBOARD = _FakeClipboard()
+
+
 def shared_app():
     """THE App.  Built lazily on first use, never rebuilt.
 
     Lazy on purpose: the FIRST App constructed on the withdrawn root is what
-    gives that root its geometry, so nothing may flush Tk idles before it."""
+    gives that root its geometry, so nothing may flush Tk idles before it.
+    The fake clipboard goes in first, so the App never meets the real one."""
     global _APP
     if _APP is None:
+        CLIPBOARD.install()
         _APP = app.App(ROOT)
         quiesce(_APP)
     return _APP

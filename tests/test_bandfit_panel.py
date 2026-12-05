@@ -212,3 +212,26 @@ def test_survives_a_theme_switch(a):
             a.theme_mode.set(was)
             ROOT.update()
         view.close()
+
+
+@gui
+def test_toolbar_keeps_home_pan_zoom_save(a):
+    """No Back / Forward / Subplots; the four left carry an icon on the
+    window's own ground in every theme."""
+    _load(a)
+    win, view = _open(a)
+    was = a.theme_mode.get()
+    try:
+        assert list(view.toolbar._buttons) == list(bp.TOOLBAR_KEEP)
+        for theme in ("light", "dark", "black"):
+            a.theme_mode.set(theme)
+            ROOT.update()
+            uibg = a._theme_palette()[0]
+            for name, b in view.toolbar._buttons.items():
+                assert str(b.cget("image")), (theme, name)
+                assert str(b.cget("background")) == uibg, (theme, name)
+    finally:
+        if a.theme_mode.get() != was:
+            a.theme_mode.set(was)
+            ROOT.update()
+        view.close()

@@ -104,6 +104,17 @@ TIPS = {
 }
 
 
+#: The plot toolbar's buttons. Back, Forward and Subplots are left out:
+#: the two history arrows drew as broken light squares on the dark and
+#: black themes, and the window lays out its own margins.
+TOOLBAR_KEEP = ("Home", "Pan", "Zoom", "Save")
+
+
+class _Toolbar(NavigationToolbar2Tk):
+    toolitems = tuple(t for t in NavigationToolbar2Tk.toolitems
+                      if t[0] in TOOLBAR_KEEP)
+
+
 def open_bandfit(app):
     """Open the Band fit window for `app`, or raise the one already open.
     Returns the Toplevel."""
@@ -799,7 +810,7 @@ class BandFitWindow(object):
         bar = ttk.Frame(parent)
         bar.pack(side="bottom", fill="x")
         try:
-            self.toolbar = NavigationToolbar2Tk(self.canvas, bar)
+            self.toolbar = _Toolbar(self.canvas, bar)
             self.toolbar.update()
         except Exception:
             self.toolbar = None

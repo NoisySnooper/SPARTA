@@ -360,3 +360,38 @@ def test_writer_loader_round_trip_on_demo(demo_records, tmp_path):
                               np.isnan(r["absorbance"]))
         ok = np.isfinite(r["absorbance"])
         assert np.array_equal(b["absorbance"][ok], r["absorbance"][ok])
+
+
+def test_int_columns_are_whole_numbers(tmp_path):
+    """int_columns names extras written as 1, 0, 3 instead of 1.0, 0.0,
+    3.0; every other column keeps its bytes."""
+    r = _rec(n=6)
+    flag = np.array([1, 0, 1, 1, 0, 1], dtype=float)
+    cnt = np.array([3, 3, 2, 3, 0, 3])
+    mean = r["absorbance"] + 0.5
+    extra = [("Absorbance_mean", mean), ("N_repeats", cnt),
+             ("Valid [x]", flag)]
+    p = engine.write_absorbance_csv(r, str(tmp_path), extra=extra,
+                                    int_columns=["N_repeats", "Valid [x]"])
+    with open(p, newline="", encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    assert rows[0][-3:] == ["Absorbance_mean", "N_repeats", "Valid [x]"]
+    assert [x[-2] for x in rows[1:]] == ["3", "3", "2", "3", "0", "3"]
+    assert [x[-1] for x in rows[1:]] == ["1", "0", "1", "1", "0", "1"]
+    # the rest is exactly what the writer gives without int_columns
+    ref = tmp_path / "ref"
+    ref.mkdir()
+    q = engine.write_absorbance_csv(r, str(ref), extra=extra)
+    with open(q, newline="", encoding="utf-8") as fh:
+        old = list(csv.reader(fh))
+    assert [x[:-2] for x in rows] == [x[:-2] for x in old]
+    assert [x[-1] for x in old[1:]][:2] == ["1.0", "0.0"]
+    # a missing value stays a blank cell
+    flag2 = flag.copy()
+    flag2[2] = np.nan
+    p2 = engine.write_absorbance_csv(r, str(tmp_path / "ref"),
+                                     extra=[("Valid [x]", flag2)],
+                                     int_columns=["Valid [x]"])
+    with open(p2, newline="", encoding="utf-8") as fh:
+        got = [x[-1] for x in list(csv.reader(fh))[1:]]
+    assert got == ["1", "0", "", "1", "0", "1"]
