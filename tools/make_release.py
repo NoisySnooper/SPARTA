@@ -77,7 +77,7 @@ ROOT_SYNC = (
 
 # Kept in the runtime copy from the dist folder (fresh defaults per build;
 # the live settings file of the working folder is never read).
-APP_KEEP_FROM_DIST = (".quicklook_settings.json",)
+APP_KEEP_FROM_DIST = (".sparta_settings.json", ".quicklook_settings.json")
 
 # lib folders named "testing" that runtime code imports. numpy.testing is
 # pulled in at import time by scipy (scipy.optimize / scipy.stats on 1.10,

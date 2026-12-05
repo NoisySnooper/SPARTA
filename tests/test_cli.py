@@ -23,7 +23,9 @@ USES_APP = True                 # the byte-identity check uses the shared App
 
 CLI = os.path.join(HERE, "cli.py")
 DEMO = os.path.join(HERE, "demo_data")
-LIVE_SETTINGS = os.path.join(HERE, ".quicklook_settings.json")
+# both live settings names: v1.5.1 and later, and the pre-1.5.1 file
+LIVE_SETTINGS = (os.path.join(HERE, ".sparta_settings.json"),
+                 os.path.join(HERE, ".quicklook_settings.json"))
 TIMEOUT = 300
 
 
@@ -61,9 +63,10 @@ def _leftover_temp(tmp):
 
 @pytest.fixture(scope="module")
 def live_before():
-    before = _stat(LIVE_SETTINGS)
+    before = [_stat(p) for p in LIVE_SETTINGS]
     yield before
-    assert _stat(LIVE_SETTINGS) == before, "the live settings file changed"
+    assert [_stat(p) for p in LIVE_SETTINGS] == before, \
+        "a live settings file changed"
 
 
 # --------------------------------------------------------------- usage ---

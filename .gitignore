@@ -14,8 +14,11 @@ __pycache__/
 # editor / tool backups (app.py.bak must never be committed)
 *.bak
 
-# runtime settings (per-user)
+# runtime settings (per-user): the v1.5.1 name, the pre-1.5.1 name, and
+# the temp file of the one-time copy between them
+.sparta_settings.json
 .quicklook_settings.json
+*.migrating
 
 # logs
 *.log

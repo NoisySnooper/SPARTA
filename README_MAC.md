@@ -41,5 +41,7 @@ writes the same absorbance CSVs as the Run button.
 - Fonts: the bundled Jost face loads privately on Windows only. On macOS
   the interface uses Jost when it is installed, and a system font
   otherwise. Cosmetic only.
-- Settings (.quicklook_settings.json) save next to the program, same as
-  Windows, so keep the folder somewhere writable.
+- Settings (.sparta_settings.json) save next to the program, same as
+  Windows, so keep the folder somewhere writable. A folder that only has
+  the pre-1.5.1 .quicklook_settings.json is copied to the new name on the
+  first start; the old file is left as it is.

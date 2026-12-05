@@ -34,6 +34,87 @@ import traceback
 import threading
 import queue
 import time
+
+
+def _splash_start():
+    """The start-up card, before the heavy imports below. Only for the
+    real program start (see the guard under this function); any failure
+    means no card. Reads the version from this file's own text and the
+    theme from the settings file, both read-only."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    ver = ""
+    try:
+        with open(os.path.abspath(__file__), encoding="utf-8") as fh:
+            for _i, _ln in enumerate(fh):
+                _m = re.match(r'APP_VERSION\s*=\s*"([^"]+)"', _ln)
+                if _m:
+                    ver = _m.group(1)
+                    break
+                if _i > 600:
+                    break
+    except Exception:
+        pass
+    theme = "black"
+    for _name in (".sparta_settings.json", ".quicklook_settings.json"):
+        try:
+            with open(os.path.join(here, _name)) as fh:
+                _s = json.load(fh)
+            theme = str(_s.get("theme",
+                               "dark" if _s.get("dark") else "black"))
+            break
+        except Exception:
+            continue
+    if sys.platform == "win32":
+        try:                         # before the first Tk window, as main()
+            import ctypes
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                ctypes.windll.user32.SetProcessDPIAware()
+            # the bundled Jost for this process only, the same private
+            # call _register_brand_fonts makes (FR_PRIVATE), so the card
+            # carries the top bar's face; missing files mean Segoe UI
+            for _f in ("Jost-Regular.ttf", "Jost-Medium.ttf",
+                       "Jost-SemiBold.ttf", "Jost-Bold.ttf"):
+                _p = os.path.join(here, "fonts", _f)
+                if os.path.exists(_p):
+                    ctypes.windll.gdi32.AddFontResourceExW(_p, 0x10, 0)
+        except Exception:
+            pass
+    import splash
+    # the wordmark as the top bar spells it (BRAND, defined further down)
+    return splash.show("sparta", ver, theme, dot=".")
+
+
+def _splash_wanted(name, argv, modules, executable, environ):
+    """True only for the real program start, where the card belongs:
+
+    * ``python app.py`` (this module is __main__) without --selftest;
+    * the packaged start: SPARTA.exe runs launch.py, which imports this
+      module and then calls main(). Recognised by the launcher module
+      being loaded, the interpreter being named SPARTA*, and the
+      packaged selftest switch (DACQL_SELFTEST=1) being off.
+
+    Everything else (a plain ``import app``, the tests, cli.py) is
+    False. Pure: every input is passed in."""
+    try:
+        if name == "__main__":
+            return "--selftest" not in list(argv or ())[1:]
+        exe = os.path.basename(str(executable or "")).lower()
+        return ("launch" in modules and exe.startswith("sparta")
+                and (environ or {}).get("DACQL_SELFTEST") != "1")
+    except Exception:
+        return False
+
+
+_SPLASH = None
+if _splash_wanted(__name__, getattr(sys, "argv", None), sys.modules,
+                  getattr(sys, "executable", ""), os.environ):
+    try:
+        _SPLASH = _splash_start()
+    except Exception:
+        _SPLASH = None
+
 import matplotlib
 matplotlib.use("TkAgg")
 import numpy as np
@@ -84,7 +165,12 @@ SMOOTH_INT_BOUNDS = {"density_win": (1, 100000), "density_min": (0, 100000),
                      "right_poly": (0, 32), "jump_step": (0, 100000),
                      "jump_buff": (0, 100000)}
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-SETTINGS_PATH = os.path.join(TOOL_DIR, ".quicklook_settings.json")
+SETTINGS_PATH = os.path.join(TOOL_DIR, ".sparta_settings.json")
+# The settings file's name before v1.5.1. It is only ever READ: on the
+# first start without the new file, settings_file_migrate copies it to
+# the new name and leaves it exactly as it was, so an older SPARTA run
+# from the same folder still finds its own settings.
+LEGACY_SETTINGS_NAME = ".quicklook_settings.json"
 # Where a Tk callback traceback goes when there is no console to print
 # it on. The packaged build is a windowed exe: stderr is a hole, and a
 # callback that died used to take its traceback down with it (R17 F1).
@@ -1331,6 +1417,51 @@ THEME_FUNCTIONAL = 6
 THEME_DIVIDER = "\u2500" * 12
 
 
+def settings_file_migrate(new_path, old_path):
+    """Bring a pre-1.5.1 settings file forward to the new name.
+
+    Returns (path to read settings from, one log line or None).
+
+    * The new file exists (or the two paths are the same file): the new
+      path, nothing to say. The old file is not even opened.
+    * Neither exists: a first launch. The new path; the first save
+      creates it.
+    * Only the old file exists: it is COPIED to a temp name beside the
+      new one, then renamed into place, so a crash mid-copy never leaves a
+      half file under the new name. The old file is opened for reading
+      only: never moved, deleted or written.
+    * The copy failed: the OLD path, read for this session only. Saves
+      still go to the new path, never to the old file.
+    """
+    import shutil
+    try:
+        if os.path.normcase(os.path.abspath(new_path)) == \
+                os.path.normcase(os.path.abspath(old_path)):
+            return new_path, None
+    except Exception:
+        return new_path, None
+    if os.path.exists(new_path) or not os.path.isfile(old_path):
+        return new_path, None
+    tmp = new_path + ".migrating"
+    try:
+        shutil.copyfile(old_path, tmp)
+        os.replace(tmp, new_path)
+    except Exception as e:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        return old_path, ("Settings: could not copy %s to %s (%s). This "
+                          "session reads the old file, which is left as "
+                          "it is." % (os.path.basename(old_path),
+                                      os.path.basename(new_path), e))
+    return new_path, ("Settings: copied %s to %s. The old file is kept, "
+                      "unchanged, for older versions."
+                      % (os.path.basename(old_path),
+                         os.path.basename(new_path)))
+
+
 class App:
     def __init__(self, root):
         # Nothing is mapped until mainloop, so every idle flush taken while
@@ -1506,6 +1637,9 @@ class App:
         for _dm in getattr(self, "_df_migrated", []):
             self._logline(_dm)
         self._df_migrated = []
+        if getattr(self, "_settings_note", None):
+            self._logline(self._settings_note)
+            self._settings_note = None
         if getattr(self, "_theme_note", None):
             self._logline(self._theme_note)
             self._theme_note = None
@@ -1543,9 +1677,54 @@ class App:
         self._render_tabs()
         self._booting = False      # from here on _ui_breathe may flush
         # First launch: the welcome card. A no-op once the user has
-        # ticked 'Don't show this again'; reopened from About.
+        # ticked 'Don't show this again'; reopened from About. Built only
+        # once the main window has been laid out and painted: the card
+        # costs about a second of layout, and a timer would have run it
+        # BEFORE the first layout (timers beat idle work in Tk's loop).
         self._tour = None
-        root.after(400, lambda: guide_tour.maybe_show_welcome(self))
+        self._after_first_paint(lambda: guide_tour.maybe_show_welcome(self))
+
+    def _after_first_paint(self, fn, delay=100, poll_ms=30, give_up_s=10.0):
+        """Run fn once the window has been laid out and painted once.
+
+        Waits for the <Map> of the plot canvas, the last thing the first
+        layout reaches, then books fn `delay` ms later so the paint of the
+        finished window is serviced first. Event driven on purpose: it
+        never forces the layout (no update_idletasks) and adds no timer
+        traffic while the layout runs. One
+        check at poll_ms: a root that is withdrawn then (the tests, the
+        command line) has nothing to paint, so fn just runs. A window
+        that never maps (started minimized) runs fn after give_up_s."""
+        root = self.root
+        done = []
+        cv = getattr(self, "canvas", None)
+        w = cv.get_tk_widget() if cv is not None else root
+
+        def _fire(_e=None):
+            if done:
+                return
+            done.append(1)
+            try:
+                root.after(delay, fn)
+            except tk.TclError:
+                pass                      # the window went away first
+
+        def _check():
+            try:
+                if root.state() == "withdrawn" or (
+                        w.winfo_ismapped() and w.winfo_width() > 1):
+                    _fire()
+            except tk.TclError:
+                pass
+
+        try:
+            # never unbound: tkinter's unbind(seq, funcid) drops EVERY
+            # <Map> binding of the widget on Python 3.8; _fire is one-shot
+            w.bind("<Map>", _fire, add="+")
+            root.after(poll_ms, _check)
+            root.after(int(give_up_s * 1000), _fire)
+        except tk.TclError:
+            pass
 
     def _bind_shortcuts(self):
         b = self.root.bind
@@ -1836,13 +2015,13 @@ class App:
         self._save_user_notes()
         try:
             self._notes_wait()           # no notes save cut off mid-write
-        except Exception:
-            pass
+        except Exception as e:
+            self._log_fault("notes save on close", e)
         try:
             self.settings["geometry"] = self.root.winfo_geometry()
             self._save_settings()
-        except Exception:
-            pass
+        except Exception as e:
+            self._log_fault("settings save on close", e)
         self.root.destroy()
 
     def _themes(self):
@@ -2588,7 +2767,7 @@ class App:
         d.arc([7, 7, 25, 25], start=45, end=330, fill=fg, width=W)
         d.polygon([(19, 4), (29, 8), (21, 14)], fill=fg)
         keep("refresh", im, sz)
-        # sparkle (Guess format): the one "the tool works it out" action.
+        # sparkle (Guess format): the one "SPARTA works it out" action.
         # White twin for the ac1 brand buttons, ink twin for plain chrome.
         def spark(name, col):
             im2, d2, s2 = new()
@@ -4904,8 +5083,8 @@ class App:
             if k in snap:
                 try:
                     v.set(snap[k])
-                except Exception:
-                    pass
+                except Exception as e:
+                    self._log_fault("session load: %s" % k, e)
         if "_smooth" in snap:
             self.smooth_params = dict(snap["_smooth"])
         for k, val in snap.get("_traces", {}).items():
@@ -5369,10 +5548,22 @@ class App:
         s["fr_defringe_migrated"] = True
 
     def _load_settings(self):
+        # The old name sits beside the new one: a test or the command line
+        # that points SETTINGS_PATH into a temp folder migrates from THAT
+        # folder, never from the program folder.
+        legacy = os.path.join(os.path.dirname(SETTINGS_PATH),
+                              LEGACY_SETTINGS_NAME)
+        path, note = settings_file_migrate(SETTINGS_PATH, legacy)
+        self._settings_note = note
+        if path != SETTINGS_PATH:
+            self._log_fault("settings copy", OSError(note))
         try:
-            with open(SETTINGS_PATH) as f:
+            with open(path) as f:
                 return json.load(f)
-        except Exception:
+        except FileNotFoundError:
+            return {}                   # first launch: the defaults apply
+        except Exception as e:
+            self._log_fault("settings load", e)
             return {}
 
     def _save_settings(self):
@@ -5386,6 +5577,7 @@ class App:
             os.replace(tmp, SETTINGS_PATH)
         except Exception as e:
             # never silent: surface to the log (guarded for early-init calls)
+            self._log_fault("settings save", e)
             try:
                 self._logline("Could not save settings: %s" % e)
             except Exception:
@@ -5943,7 +6135,7 @@ class App:
         Tooltip(self.load_prev_btn,
                 "Reopen a finished run: pick the output subfolder a Run "
                 "wrote and its *_absorbance.csv curves load for plotting. "
-                "The tool reads the CSVs straight off disk. Smoothing and "
+                "SPARTA reads the CSVs straight off disk. Smoothing and "
                 "defringe still apply live.")
 
         # Auto rescan (the unattended version of the Rescan button above)
@@ -6586,8 +6778,8 @@ class App:
         try:
             self.settings["user_notes"] = self.ref.get("1.0", "end-1c")
             self._save_settings()
-        except Exception:
-            pass
+        except Exception as e:
+            self._log_fault("notes save", e)
 
     # ---- folder notes (My notes > This folder) ---------------------------
     # The file is the user's: notes_store reads and writes it (atomic, line
@@ -6844,8 +7036,8 @@ class App:
         if it has one. A folder that holds no processed CSVs is refused."""
         try:
             self._save_user_notes()
-        except Exception:
-            pass
+        except Exception as e:
+            self._log_fault("notes folder switch", e)
         self._notes_wait()
         d = os.path.abspath(d) if d and self._notes_folder_ok(d) else None
         self._notes_dir = d
@@ -8099,7 +8291,7 @@ class App:
         Tooltip(self._app_font_cb,
                 "Typeface of every button, label and control in the "
                 "program. Jost is the standard face. OpenDyslexic is "
-                "the dyslexia-friendly face. The tool applies your pick "
+                "the dyslexia-friendly face. SPARTA applies your pick "
                 "now and remembers it.")
 
         # App-wide interface text size. ONE readonly combobox, not the
@@ -8120,7 +8312,7 @@ class App:
         r = self._settings_row(box, "Helper tips")
         hsw = self._settings_switch(r, self.tooltips_on,
                                     self._toggle_tooltips)
-        Tooltip(hsw, "Hover tips on every control. The tool remembers "
+        Tooltip(hsw, "Hover tips on every control. SPARTA remembers "
                      "the setting.")
 
         # Performance mode, moved out of the Guide box's gear popup: it
@@ -9480,7 +9672,7 @@ class App:
             return False
 
     def _gfx(self):
-        """The notch the tool draws. Performance mode caps it."""
+        """The notch SPARTA draws. Performance mode caps it."""
         v = self._gfx_pick()
         if self._gfx_perf():
             cap = self.GFX_ORDER.index(self.GFX_CAP)
@@ -9749,7 +9941,7 @@ class App:
         self.wf3d_graphics.set(self.GFX_FROM_DETAIL.get(d, "medium"))
 
     def _sync_gfx_cap(self):
-        """Show the notch the tool draws, muted, while it is not the
+        """Show the notch SPARTA draws, muted, while it is not the
         notch the user picked."""
         lab = getattr(self, "_gfx_cap_lbl", None)
         row = getattr(self, "_gfx_row", None)
@@ -10098,10 +10290,10 @@ class App:
         asw.pack(side="left")
         self._auto_rescan_sw = asw
         Tooltip(asw,
-                "Keep topping up by itself. While this is on, the tool "
+                "Keep topping up by itself. While this is on, SPARTA "
                 "checks the input folder every few seconds. It re-runs when "
                 "new files appeared. It waits for the first Run, then fires "
-                "while the tool sits idle. The switch is global: one timer "
+                "while the program sits idle. The switch is global: one timer "
                 "for the whole program. It is remembered between launches. "
                 "The Rescan button still works by hand, mid-run included.")
         self._lbl(arow, text="every").pack(side="left", padx=(PAD_X, PAD_X))
@@ -10134,7 +10326,7 @@ class App:
                       "against the Series variable, one point per trace. The "
                       "value is the fringe frequency the defringe detector "
                       "finds in the raw counts. It runs on the loaded data "
-                      "alone. The tool marks a trace where the detector "
+                      "alone. SPARTA marks a trace where the detector "
                       "missed.")
         # ydata has ONE home (the Axis box) plus the deliberate Quick
         # Access copy; the third picker that used to sit here read as a
@@ -10205,7 +10397,7 @@ class App:
         rdb = ttk.Button(rr, text="Absorbance readout at\u2026",
                          command=self._peak_readout)
         rdb.pack(side="left", fill="x", expand=True)
-        Tooltip(rdb, "Enter a wavelength (nm). The tool lists the "
+        Tooltip(rdb, "Enter a wavelength (nm). SPARTA lists the "
                      "absorbance at that point for every shown trace. "
                      "Use it to track a band across a series.")
         self._click_readout = tk.BooleanVar(value=False)
@@ -10395,7 +10587,7 @@ class App:
                                command=self._redraw)
         dfcc.pack(anchor="w", pady=PAD_ROW)
         Tooltip(dfcc, "With defringe on, click a curve to select it. "
-                      "The tool draws its pre-defringe absorbance "
+                      "SPARTA draws its pre-defringe absorbance "
                       "behind it, as a gray dashed line. You then see "
                       "what the notch removed.")
         self._subhead(twod, "Curve line")
@@ -10503,7 +10695,7 @@ class App:
         Tooltip(self._decomp_marker_cb,
                 "Put a point marker on every D trace, so the branch "
                 "reads in grayscale and at small print sizes. On a "
-                "spectrum the tool thins the markers to about 24 along "
+                "spectrum, SPARTA thins the markers to about 24 along "
                 "the curve. On a per-trace plot every point keeps one. "
                 "'none' keeps a plain line.")
         self._lbl(_dr4, text="size").pack(side="left", padx=(PAD_X, 0))
@@ -10762,7 +10954,7 @@ class App:
         self.cmap_shades.trace_add("write", lambda *a: self._redraw())
         self.cmap_shades.trace_add("write",
                                    lambda *a: self._draw_cmap_swatch())
-        Tooltip(shc, "How the tool applies the map. 'continuous' gives each "
+        Tooltip(shc, "How SPARTA applies the map. 'continuous' gives each "
                      "trace the exact colour of its value. 'discrete' cuts "
                      "the map into Levels steps and puts each trace on a "
                      "step. 'auto' uses discrete for eight traces or fewer.")
@@ -10935,9 +11127,9 @@ class App:
         self._sep_note = self._lbl(asr, text="", font=self._F(-1),
                                    foreground=MUTED)
         self._sep_note.pack(side="left", padx=(PAD_X, 0))
-        Tooltip(_asc, "The tool sets the 2D stacked gap from the shown "
+        Tooltip(_asc, "SPARTA sets the 2D stacked gap from the shown "
                       "traces. The gap keeps every pair of curves apart. "
-                      "The tool prints the gap it used beside this box. "
+                      "SPARTA prints the gap it used beside this box. "
                       "Clear this box to use the Offset/step value.")
         self.wf_label = tk.BooleanVar(value=True)
         ttk.Checkbutton(wf, text="Label each ridge with its value",
@@ -11356,7 +11548,7 @@ class App:
                                variable=self.colorbar_on, command=self._redraw)
         cbck.pack(anchor="w", pady=PAD_ROW)
         Tooltip(cbck, "Draw a continuous colorbar. The colorbar and the "
-                      "legend draw together. The tool moves the legend "
+                      "legend draw together. SPARTA moves the legend "
                       "clear of the bar. The Legend box sets the frame "
                       "styling for both.")
         self.auto_key = tk.BooleanVar(value=False)
@@ -11367,7 +11559,7 @@ class App:
                      "about 10 traces uses a colorbar. That is the "
                      "publication standard, and a large per-trace "
                      "legend would hide the data. Off is the default, "
-                     "and the tool then honors the Legend and colorbar "
+                     "and SPARTA then honors the Legend and colorbar "
                      "checkboxes literally. For a discrete legend, use "
                      "a categorical colormap.")
         self.cbar_label = tk.StringVar(value="Pressure (GPa)")
@@ -11539,7 +11731,7 @@ class App:
         self._dlist_btn = dlb
         Tooltip(dlb, "Load a .csv/.txt of decompression values (the column "
                      "pressure_GPa). Each value takes the nearest loaded "
-                     "trace within %g and flags it D. The tool remembers the "
+                     "trace within %g and flags it D. SPARTA remembers the "
                      "list for this cell and sample, so a re-run re-applies "
                      "it. The ? button spells out the format." % DLIST_TOL)
         bb2 = ttk.Frame(tr); bb2.pack(fill="x", pady=PAD_ROW)
@@ -11582,7 +11774,7 @@ class App:
         Tooltip(self._qty_new_btn,
                 "Write a new formula: a name, a unit and an expression "
                 "over the loaded columns. The columns are S, B, D, wl, "
-                "A and the defringed and smoothed variants. The tool "
+                "A and the defringed and smoothed variants. SPARTA "
                 "derives the typeset formula from what you type. The "
                 "window carries a full guide.")
         self._qty_edit_btn = ttk.Button(qb, text="Edit\u2026", width=7,
@@ -11692,7 +11884,7 @@ class App:
         _bbt.pack(side="left", fill="x", expand=True)
         Tooltip(_bbt, "Solo each shown trace on the figure as it is "
                       "styled right now: mode, labels, fonts, journal "
-                      "size. The tool saves one file per trace in the "
+                      "size. SPARTA saves one file per trace in the "
                       "chosen format.")
         self.batch_fmt = tk.StringVar(value="png")
         ttk.Combobox(bf, textvariable=self.batch_fmt, state="readonly",
@@ -12026,8 +12218,8 @@ class App:
         szr = ttk.Frame(sh); szr.pack(fill="x", pady=PAD_ROW)
         self._help_glyph_btn(
             szr, self._open_interp_info,
-            "The tool builds the printed surface between your measured "
-            "pressures. The tool uses the same Straight or Smooth method "
+            "SPARTA builds the printed surface between your measured "
+            "pressures. It uses the same Straight or Smooth method "
             "the 3D shape draws.").pack(
                 side="right", padx=(PAD_X, 4))
         self._lbl(szr, text="Size X/Y (mm)", width=14).pack(side="left")
@@ -12075,7 +12267,7 @@ class App:
         _bch = ttk.Checkbutton(btr2, text="One file per trace",
                                variable=self.stl_batch)
         _bch.pack(side="left")
-        Tooltip(_bch, "Write one divider for every shown trace. The tool "
+        Tooltip(_bch, "Write one divider for every shown trace. SPARTA "
                       "asks for a folder and names each file after its "
                       "trace.")
         # the three rows above belong to the divider alone; they hide while
@@ -12810,7 +13002,7 @@ class App:
             "unit (pressures in GPa; the Series variable sets it).\n"
             "\n"
             "- A pressure_GPa column is read when the file has one. The "
-            "header may be any case, and the tool ignores other columns.\n"
+            "header may be any case, and SPARTA ignores other columns.\n"
             "- In a headerless file, every number is a value.\n"
             "- Separate values by commas, spaces, tabs or new lines.\n"
             "- 'p' may stand in for the decimal point (18p8 = 18.8).\n"
@@ -13057,7 +13249,7 @@ class App:
                                variable=self.wf3d_zlog, command=self._redraw)
         zlck.pack(anchor="w", pady=PAD_ROW)
         Tooltip(zlck, "Plot the Z (absorbance) axis on a base-10 log scale. "
-                      "The tool log10-transforms the values and relabels the "
+                      "SPARTA log10-transforms the values and relabels the "
                       "ticks as powers of ten. It drops values at or below "
                       "zero.")
         self.wf3d_clip99 = tk.BooleanVar(value=False)
@@ -13102,7 +13294,7 @@ class App:
                            values=list(self.GFX_ORDER))
         gxc.pack(side="left", padx=(PAD_X, 0))
         self._combo_arrows(gxc, "graphics")
-        # the notch the tool actually draws, shown only while it differs
+        # the notch SPARTA actually draws, shown only while it differs
         self._gfx_cap_lbl = self._lbl(td, text="", foreground=MUTED,
                                       font=self._F(-1))
         self.wf3d_graphics.trace_add("write", lambda *a: self._on_gfx_pick())
@@ -13125,7 +13317,7 @@ class App:
             variable=self.wf3d_aa,
             command=lambda: self._wf3d_store_opt("wf3d_aa", self.wf3d_aa))
         aac.pack(anchor="w", pady=PAD_ROW)
-        Tooltip(aac, "The tool antialiases each polygon of the sheet on "
+        Tooltip(aac, "SPARTA antialiases each polygon of the sheet on "
                      "its own. On softens every polygon outline and opens "
                      "hairline seams between neighbours. The back wall and "
                      "the marked traces come through the seams. Off draws "
@@ -13142,7 +13334,7 @@ class App:
             command=lambda: self._wf3d_store_opt("wf3d_draft_orbit",
                                                  self.wf3d_draft_orbit))
         doc.pack(anchor="w", pady=PAD_ROW)
-        Tooltip(doc, "The tool draws a coarser sheet while you drag the "
+        Tooltip(doc, "SPARTA draws a coarser sheet while you drag the "
                      "view. The full sheet comes back on release. The draft "
                      "follows the relief, mesh, underside and antialias "
                      "settings. It is the same picture at a lower "
@@ -13954,6 +14146,27 @@ class App:
         except Exception:
             pass
 
+    def _log_fault(self, site, exc):
+        """A handled failure on a path the user cares about (settings,
+        sessions, presets, Run, export, figure save, notes), written to the
+        error log the FIRST time each site sees one. One line: when, the
+        site, the exception. No traceback and no box: the handler that
+        called this keeps doing exactly what it did before. Never raises.
+        """
+        try:
+            seen = self.__dict__.setdefault("_fault_sites", set())
+            if site in seen:
+                return
+            seen.add(site)
+            path = getattr(self, "_error_log_path", None) or ERROR_LOG_PATH
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write("---- %s ---- handled at %s: %s: %s\n"
+                         % (datetime.datetime.now().strftime(
+                             "%Y-%m-%d %H:%M:%S"), site,
+                            type(exc).__name__, exc))
+        except Exception:
+            pass
+
     def _dest_folder(self, in_dir, out_dir):
         base = os.path.basename(os.path.normpath(in_dir)) or "run"
         dest = os.path.join(out_dir, base + "_absorbance")
@@ -14204,7 +14417,7 @@ class App:
                   "DAC, the sample and the "
                   + _vlow + ". They are also the channel (sample / "
                             "background / dark) and the grating-segment "
-                            "number. This window teaches the tool to read "
+                            "number. This window teaches SPARTA to read "
                             "them from your filenames."),
             ("h", "STANDARD PROFILE"),
             ("b", "The default option reads the classic beamline names:"),
@@ -14272,7 +14485,7 @@ class App:
             ("i", "'12p5' means 12.5 when the decimal character is 'p'."),
             ("i", "'branch' = the compression / decompression tag (C / D on "
                   "the plot); its keywords are set in the Grammar row."),
-            ("i", "The tool writes to disk when you press Run."),
+            ("i", "SPARTA writes to disk when you press Run."),
         ])
         ht.configure(state="disabled")
 
@@ -14656,7 +14869,7 @@ class App:
             okb.configure(image=_ck, compound="left")
         okb.pack(side="right")
         Tooltip(okb, "Make this profile the one Run uses, and keep it. It "
-                     "carries any hand fixes with it. The tool processes the "
+                     "carries any hand fixes with it. SPARTA processes the "
                      "folder when you press Run.")
         ttk.Button(brow, text="Close",
                    command=d.destroy).pack(side="right", padx=(0, PAD_X))
@@ -15396,7 +15609,7 @@ class App:
         self._skipped_count = len(skipped) if skipped else 0
         if self._skipped_count:
             self._logline("%d file(s) skipped. 'Name format:' (left panel) "
-                          "can teach the tool your naming scheme or fix "
+                          "can teach SPARTA your naming scheme or fix "
                           "files one by one." % self._skipped_count)
         self.last_out_dir = dest
         self.smooth_cache.clear()
@@ -15458,8 +15671,8 @@ class App:
         if bfv is not None:
             try:
                 bfv._refresh_traces_redraw()
-            except Exception:
-                pass
+            except Exception as e:
+                self._log_fault("run: band fit refresh", e)
         # A folder's notes are not a failed read. The bundled demo ships
         # a README.txt, so the first Run a new user ever pressed opened
         # with SPARTA warning that SPARTA could not read a SPARTA file
@@ -15504,8 +15717,8 @@ class App:
             self._sync_tabs()
             self._refresh_drawer()
             self._update_status()   # reflect the freshly auto-named tab
-        except Exception:
-            pass
+        except Exception as e:
+            self._log_fault("run: tab name and recent runs", e)
 
     def _build_trace_checks(self):
         """Rebuild the Traces list from self.results.
@@ -16121,7 +16334,7 @@ class App:
         wanted = self._parse_dlist(text)
         if not wanted:
             self._warn("Decompression list",
-                       "The tool read zero values from that file. The ? "
+                       "SPARTA read zero values from that file. The ? "
                        "button beside it spells out the format.")
             return
         if not self.results:
@@ -17977,7 +18190,7 @@ class App:
         """The 2D stacked gap that keeps every pair of curves apart.
 
         Trace k is drawn at y_k + k*s, so the pair (k, k+1) crosses unless
-        s exceeds max(y_k - y_(k+1)). The tool takes the largest such
+        s exceeds max(y_k - y_(k+1)). SPARTA takes the largest such
         demand across the series and adds 6 percent of air. Traces that
         share a sample count are compared point by point, which is the
         tight bound; anything else falls back to the envelope bound
@@ -20418,7 +20631,7 @@ class App:
 
     def _persist_decomp(self):
         """Remember the D-branch style between launches (its own settings
-        keys; the frozen .quicklook_settings.json filename is untouched)."""
+        keys in the one settings file, SETTINGS_PATH)."""
         try:
             self.settings["decomp_apart"] = bool(self.dash_decomp.get())
             self.settings["decomp_style"] = self.decomp_style.get()
@@ -21703,7 +21916,7 @@ class App:
              "The main smoother. It least-squares fits a low-order "
              "polynomial to a sliding window and keeps the fitted "
              "center point. That preserves peak shape better than a "
-             "moving average. The tool splits the spectrum at a "
+             "moving average. SPARTA splits the spectrum at a "
              "wavelength, so each side gets its own window and order. "
              "A noisier region can then be smoothed harder.\n",
              "y_i = polyfit(window, order) evaluated at i\n",
@@ -21714,7 +21927,7 @@ class App:
             ("5. Jump filter",
              "Final cleanup for step discontinuities. They are left "
              "where segments meet, and where a filter blanked a run. "
-             "The tool watches for a step in A across a short "
+             "SPARTA watches for a step in A across a short "
              "distance. A step over the threshold removes the jump and "
              "a small buffer around it.\n",
              "drop where |dA| > Max jump within Step dist (+/- Buffer)\n",
@@ -22784,7 +22997,7 @@ class App:
         body("Ordinary arithmetic over the column symbols: numbers, "
              "parentheses, the four arithmetic operators with **, and "
              "the listed functions. Click a symbol under the "
-             "Expression box to drop it in at the cursor. The tool "
+             "Expression box to drop it in at the cursor. SPARTA "
              "derives the typeset preview below from what you typed, "
              "so the picture always agrees with the arithmetic.")
         head("EXAMPLES")
@@ -22806,7 +23019,7 @@ class App:
         body(DF_SYMBOL_NOTE)
         body("Sf, Bf and Af exist only while df is ticked, and As only while "
              "Show smoothed is on. A formula that needs a missing column "
-             "says so. The tool skips those traces and leaves a gap.")
+             "says so. SPARTA skips those traces and leaves a gap.")
         body("t is the one per-TRACE column: the fringe detector's n*t for "
              "that trace in um, held flat across the wavelength grid. It is "
              "NaN wherever the detector missed. A formula over t then comes "
@@ -22837,10 +23050,10 @@ class App:
              "formula). The expression rides in the header comments. The "
              "absorbance CSVs a Run writes stay as they are.")
         head("SAFETY")
-        body("A formula is arithmetic. The tool checks the text against a "
+        body("A formula is arithmetic. SPARTA checks the text against a "
              "whitelist BEFORE anything runs. The whitelist holds the "
              "columns, the listed functions and the arithmetic operators. "
-             "The tool rejects everything else at that check.")
+             "SPARTA rejects everything else at that check.")
         txt.configure(state="disabled")
         return card
 
@@ -23531,8 +23744,8 @@ class App:
             if k in data:
                 try:
                     v.set(data[k])
-                except Exception:
-                    pass
+                except Exception as e:
+                    self._log_fault("preset load: %s" % k, e)
         if "_smooth" in data:
             self.smooth_params.update(data["_smooth"]); self.smooth_cache.clear()
         self._sync_decomp_row()
@@ -23695,12 +23908,12 @@ class App:
                 txt.insert("end", "      " + plain + "\n", ("m",))
 
         para("The surface needs a height between two measured "
-             "pressures. The tool builds that height with one of two "
+             "pressures. SPARTA builds that height with one of two "
              "methods. Each method keeps the height inside the range of "
              "the two measurements.")
         gap()
         para("STRAIGHT (LINEAR)", "h")
-        para("The tool draws a straight line between the two measured "
+        para("SPARTA draws a straight line between the two measured "
              "heights. The line runs from pressure p1 to pressure p2. "
              "Each wavelength column gets its own line.")
         formula(r"$z(p) = z_1 + (z_2 - z_1)\,"
@@ -23711,7 +23924,7 @@ class App:
              "a crease at each measured pressure.")
         gap()
         para("SMOOTH (MONOTONE CUBIC)", "h")
-        para("The tool rounds the creases with a piecewise cubic Hermite "
+        para("SPARTA rounds the creases with a piecewise cubic Hermite "
              "interpolant. The method is PCHIP, in the Fritsch-Carlson "
              "form. Each span is a cubic curve through the two "
              "measurements.")
@@ -23720,8 +23933,8 @@ class App:
                 "z(s) = h00 z1 + h10 dp m1 + h01 z2 + h11 dp m2")
         para("In this formula, s = (p - p1) / (p2 - p1). The h terms are "
              "the standard Hermite basis. The end slopes m set the shape "
-             "of each span. The tool sets a slope to zero where the data "
-             "changes direction. The tool caps every other slope.")
+             "of each span. SPARTA sets a slope to zero where the data "
+             "changes direction. SPARTA caps every other slope.")
         formula(r"$|m_i| \leq 3\,\mathrm{min}(|\delta_{i-1}|,"
                 r"\;|\delta_i|)$",
                 "|m_i| <= 3 min(|d_(i-1)|, |d_i|)")
@@ -24225,8 +24438,8 @@ class App:
                     and self.exp_open.get() and written):
                 try:
                     os.startfile(written[0])
-                except Exception:
-                    pass
+                except Exception as e:
+                    self._log_fault("figure save: open file", e)
         except Exception as e:
             messagebox.showerror("Save plot",
                                  "Could not save:\n%s\n(%s)" % (path, e))
@@ -25126,10 +25339,35 @@ def _enable_dpi_awareness():
         pass
 
 
-def main():
+def main(splash=None):
+    """The program. With a start-up card (splash.Splash), the window is
+    built on the card's root, withdrawn, then shown, and the card closes
+    once the window has painted. Without one, exactly as before. Called
+    with no argument (the packaged launcher), it takes the card this
+    module made at import, if any."""
+    global _SPLASH
+    if splash is None:
+        splash, _SPLASH = _SPLASH, None
     _enable_dpi_awareness()
-    root = tk.Tk()
-    App(root)
+    root = getattr(splash, "root", None)
+    if root is None:
+        root = tk.Tk()
+    try:
+        a = App(root)
+    except BaseException:
+        if splash is not None:
+            splash.close()
+        raise
+    if splash is not None:
+        try:
+            splash.reveal()
+            a._after_first_paint(splash.close, delay=0)
+        except Exception:
+            splash.close()
+            try:
+                root.deiconify()
+            except tk.TclError:
+                pass
     root.mainloop()
 
 
@@ -25139,7 +25377,7 @@ if __name__ == "__main__":
         _enable_dpi_awareness()
         # --selftest builds a REAL App, and a real App saves its settings
         # on the way through. That wrote the developer's live
-        # .quicklook_settings.json every time the gate ran, so a selftest
+        # settings file every time the gate ran, so a selftest
         # could silently move the remembered folders, theme or text size
         # (observed drift, v1.4.9 round R1a). Point SETTINGS_PATH at a
         # throwaway copy first: the gate still exercises the real
@@ -25147,11 +25385,17 @@ if __name__ == "__main__":
         # tests/conftest.py does the same thing for the suite.
         import tempfile as _tf, shutil as _sh
         _sd = _tf.mkdtemp(prefix="sparta_selftest_")
-        _sp = os.path.join(_sd, ".quicklook_settings.json")
-        try:
-            _sh.copyfile(SETTINGS_PATH, _sp)
-        except Exception:
-            pass                      # no live file yet: start from defaults
+        _sp = os.path.join(_sd, os.path.basename(SETTINGS_PATH))
+        # read-only copy of whichever live file exists, the new name first
+        # (a 1.5.0 folder still has only the old one)
+        for _live in (SETTINGS_PATH,
+                      os.path.join(os.path.dirname(SETTINGS_PATH),
+                                   LEGACY_SETTINGS_NAME)):
+            try:
+                _sh.copyfile(_live, _sp)
+                break
+            except Exception:
+                pass                  # no live file yet: start from defaults
         SETTINGS_PATH = _sp
         r = tk.Tk(); a = App(r); r.update_idletasks()
         # The Fringe workbench is built on demand (see _init_fringe), but
@@ -25177,4 +25421,4 @@ if __name__ == "__main__":
         assert not _bad, "guide headings not in the panel: %r" % _bad
         r.destroy(); print("SELFTEST OK")
     else:
-        main()
+        main(_SPLASH)
