@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use SPARTA in your research, please cite it as below."
+type: software
+title: "SPARTA"
+abstract: >-
+  SPARTA is a desktop program for reducing and visualizing visible and
+  near-infrared optical absorption spectra from diamond-anvil-cell
+  experiments: it concatenates raw grating segments, computes absorbance,
+  removes interference fringes, and makes publication-quality 2D overlays,
+  stacked waterfalls and 3D ridge plots. Developed in Dr. Kanani K. M.
+  Lee's lab for NSLS-II beamline 22-IR-1.
+authors:
+  - given-names: Nhan
+    family-names: Ta
+version: "1.5.1"
+license: MIT
+repository-code: "https://github.com/NoisySnooper/SPARTA"
+url: "https://github.com/NoisySnooper/SPARTA"
+keywords:
+  - diamond anvil cell
+  - optical absorption spectroscopy
+  - high pressure
+  - interference fringes
+  - NSLS-II
+references:
+  - type: software
+    title: "DAC-Absorption-Fringe-Analysis"
+    abstract: >-
+      Fringe analysis for diamond-anvil-cell absorption spectra
+      (defringe_dac.py). SPARTA's fringe-analysis core is vendored from
+      this code under the MIT license.
+    authors:
+      - given-names: Matthew R.
+        family-names: Diamond
+    license: MIT
+    repository-code: "https://github.com/matthewrdiamond/DAC-Absorption-Fringe-Analysis"

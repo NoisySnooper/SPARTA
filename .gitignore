@@ -4,6 +4,8 @@ dist/
 build-env/
 *.spec.bak
 *.zip
+# tools/make_release.py: a zip still being written (staging goes to build/)
+*.zip.part
 
 # python
 __pycache__/
