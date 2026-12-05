@@ -193,6 +193,139 @@ def test_the_marked_traces_draw_above_the_sheet():
     assert "set_zorder(self.WF3D_RIDGE_Z)" in body
 
 
+def _load_series(a, pvals):
+    from conftest import make_result
+    recs = []
+    for p in pvals:
+        lbl = "%.2f GPa" % p
+        recs.append(make_result(lbl, p, pstr=lbl.split()[0]))
+    a._finish_run(recs, [], "r14")
+
+
+def test_traces_only_ridges_paint_far_to_near_at_every_camera(a):
+    # Plain Line3D artists paint in the order they were added, so the
+    # traces-only ridge re-ranks them from the live camera on every draw of
+    # the axes, a mouse orbit or an export included.
+    import io
+    from mpl_toolkits.mplot3d import proj3d
+    from conftest import quiesce
+    pv = [1.0, 2.5, 4.0, 6.0, 8.5, 11.0]
+    _load_series(a, pv)
+    a.dash_decomp.set(True)
+    a.decomp_style.set("bicolor")
+    for lbl, v in a.dvars.items():
+        v.set(lbl == "6.00 GPa")
+    a.wf_mode.set("3D ridge")
+    a.wf3d_look.set("Traces only")
+    a.wf3d_elev.set(26.0)
+    a.wf3d_azim.set(-60.0)
+    a._redraw_now()
+    quiesce(a)
+
+    def render():
+        a.fig.savefig(io.BytesIO(), format="png")
+        items, xm, zm = a.ax._sparta_depth_lines
+        M = a.ax.get_proj()
+        depth = [float(proj3d.proj_transform(xm, y, zm, M)[2])
+                 for y, _b, _o in items]
+        far_first = sorted(range(len(items)), key=lambda i: -depth[i])
+        by_z = sorted(range(len(items)),
+                      key=lambda i: items[i][1].get_zorder())
+        return items, depth, far_first, by_z
+
+    seen = {}
+    try:
+        for azim in (-60.0, 120.0):
+            if azim != -60.0:
+                # the camera moves on the axes alone, no redraw
+                a.ax.view_init(elev=26.0, azim=azim)
+            items, depth, far_first, by_z = render()
+            assert len(items) == len(pv), azim
+            assert len(set(depth)) == len(depth), (azim, depth)
+            assert by_z == far_first, (azim, by_z, far_first)
+            zs = [items[i][1].get_zorder() for i in far_first]
+            assert all(z0 < z1 for z0, z1 in zip(zs, zs[1:])), (azim, zs)
+            for k, i in enumerate(far_first):
+                _y, base, over = items[i]
+                assert 1.6 < base.get_zorder() < 2.0, (azim, i)
+                if pv[i] == 6.0:
+                    assert over is not None, "the D trace carries its overlay"
+                    oz = over.get_zorder()
+                    assert base.get_zorder() < oz < 2.0, (azim, oz)
+                    if k + 1 < len(far_first):
+                        nxt = items[far_first[k + 1]][1].get_zorder()
+                        assert oz < nxt, (azim, oz, nxt)
+                else:
+                    assert over is None, (azim, i)
+            seen[azim] = far_first
+        # low series values sit nearest the viewer at azim -60
+        assert seen[-60.0] == list(range(len(pv)))[::-1], seen
+        assert seen[120.0] == seen[-60.0][::-1], seen
+    finally:
+        quiesce(a)
+
+
+def test_a_typed_y_step_keeps_the_3d_series_labels(a):
+    # set_yticklabels pins an exact {tick: label} lookup, and a typed Y
+    # major step moves the ticks off it, which used to blank the labels.
+    from conftest import quiesce
+    pv = [1.0, 2.0, 3.5, 5.0, 6.0, 7.5, 9.0, 10.0, 12.0, 13.5]
+    _load_series(a, pv)
+    key = str(a.ymaj)
+
+    def labels():
+        yx = a.ax.yaxis
+        locs = [float(v) for v in yx.get_majorticklocs()]
+        return locs, list(yx.get_major_formatter().format_ticks(locs))
+
+    def num(s):
+        return float(s.replace("−", "-").strip("$ "))
+
+    try:
+        # Even off: real series units, the typed step wins outright
+        a.wf_mode.set("3D ridge")
+        a.wf3d_even.set(False)
+        a.ymaj.set("2")
+        a._tick_edited[key] = True
+        a._redraw_now()
+        locs, labs = labels()
+        assert len(locs) >= 3, locs
+        for v, s in zip(locs, labs):
+            assert s.strip(), (v, labs)
+            assert abs(num(s) - v) < 1e-6, (v, s)
+            assert abs(v / 2.0 - round(v / 2.0)) < 1e-9, (v, locs)
+        # no typed step: one tick per trace again
+        a.ymaj.set("")
+        a._tick_edited[key] = False
+        a._redraw_now()
+        locs, labs = labels()
+        assert locs == pytest.approx(pv), locs
+        assert labs == ["%.1f" % p for p in pv], labs
+        # Even on, in the other 3D mode: every third trace is labelled
+        a.wf_mode.set("3D shape")
+        a.wf3d_even.set(True)
+        step = float(a.wf_step.get())
+        a.ymaj.set("%.10g" % (3 * step))
+        a._tick_edited[key] = True
+        a._redraw_now()
+        locs, labs = labels()
+        ypos = [i * step for i in range(len(pv))]
+        tol = 1e-6 * (ypos[-1] - ypos[0])
+        hit = set()
+        for v, s in zip(locs, labs):
+            near = [i for i, y in enumerate(ypos) if abs(y - v) <= tol]
+            if near:
+                assert s == "%.1f" % pv[near[0]], (v, s, labs)
+                hit.add(near[0])
+            else:
+                assert s == "", (v, s)
+        assert hit == {i for i in range(len(pv)) if i % 3 == 0}, (hit, locs)
+    finally:
+        a.ymaj.set("")
+        a._tick_edited[key] = False
+        quiesce(a)
+
+
 # ---------------------------------------------------------------------------
 # B3: the pop-out fills the screen
 # ---------------------------------------------------------------------------

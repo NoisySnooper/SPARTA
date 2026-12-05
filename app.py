@@ -9286,6 +9286,16 @@ class App:
     # and stays under the legend (1e4) and the direct labels (1e5).
     WF3D_RIDGE_Z = 100
 
+    # Traces-only 3D ridge: plain Line3D artists all sit at zorder 2 and
+    # paint in the order they were added, so at some cameras a far trace
+    # paints over a near one. Each draw re-ranks them far to near inside
+    # the band (TOP - WIDTH, TOP), just under matplotlib's default line
+    # zorder 2, so everything that already paints after the traces (the
+    # shadow projections, guides, frame lines, labels, the collection
+    # band from 2.5 up) still does, and the axis panes (1.5) stay behind.
+    WF3D_TRACE_Z_TOP = 2.0
+    WF3D_TRACE_Z_BAND = 0.4
+
     # Mesh edge width and opacity for the Show mesh checkbox. 0.20 alpha
     # reads at the medium notch and stays out of the colours.
     WF3D_MESH_LW = 0.25
@@ -18680,6 +18690,21 @@ class App:
         else:
             ax.grid(False, which="minor")
 
+    def _typed_major_step(self, majv):
+        """The major spacing the user typed into this box, or None when the
+        box is empty, not a positive number, or only auto-filled by
+        _sync_tick_boxes. One test for _apply_axis_ticks and the 3D series
+        tick labels, so the two cannot disagree."""
+        try:
+            mj = float(majv.get())
+        except (ValueError, tk.TclError):
+            return None
+        if not mj > 0:
+            return None
+        if not self._tick_edited.get(str(majv), True):
+            return None
+        return mj
+
     def _apply_axis_ticks(self, ax, is3d=False):
         """Per-axis major/minor spacing, direction, length, width, sides."""
         from matplotlib.ticker import MultipleLocator, AutoMinorLocator
@@ -18717,9 +18742,9 @@ class App:
                     axisobj.set_tick_params(direction=dirn, length=lmaj, width=w)
                 except Exception:
                     pass
-            mj = fv(majv)
+            mj = self._typed_major_step(majv)
             # only honor a typed spacing; an auto-filled value stays display-only
-            if mj and self._tick_edited.get(str(majv), True):
+            if mj:
                 axisobj.set_major_locator(MultipleLocator(mj))
             mn = fv(minv)
             if mn:
@@ -18939,6 +18964,66 @@ class App:
         tw, = self.ax.plot(*args, **over)
         ln._sparta_bi = tw
         return ln
+
+    @classmethod
+    def _wf3d_rank_lines(cls, items, xmid, zmid, M):
+        """Give the traces-only ridge lines zorders far to near for the
+        projection M. items are (y, base line, overlay or None). The sort
+        key is the projected depth of each trace's y plane, the same
+        quantity the filled ridges sort by (larger is farther). Zorders go
+        by rank, not raw depth, inside the WF3D_TRACE_Z band, and a bicolor
+        overlay sits one step above its own base and one step below the
+        next nearer trace. Returns the item indices far to near."""
+        from mpl_toolkits.mplot3d import proj3d as _proj3d
+        n = len(items)
+        if not n:
+            return []
+        keys = []
+        for i, (yv, _b, _o) in enumerate(items):
+            try:
+                d = float(_proj3d.proj_transform(xmid, yv, zmid, M)[2])
+            except Exception:
+                d = float("nan")
+            # a trace with no finite depth goes last; ties keep their order
+            if np.isfinite(d):
+                keys.append((0, -d, i))
+            else:
+                keys.append((1, 0.0, i))
+        order = [k[2] for k in sorted(keys)]
+        W = cls.WF3D_TRACE_Z_BAND
+        step = W / (2 * n + 2)
+        lo = cls.WF3D_TRACE_Z_TOP - W
+        for j, i in enumerate(order):
+            _yv, base, over = items[i]
+            z = lo + (2 * j + 1) * step
+            base.set_zorder(z)
+            if over is not None:
+                over.set_zorder(z + step)
+        return order
+
+    def _wf3d_depth_order_lines(self, ax, items, xmid, zmid):
+        """Re-rank the traces-only ridge lines on EVERY draw of ax.
+
+        Wraps ax.draw on the instance once, so the order follows each
+        camera the axes is rendered from: canvas draws, mouse orbit, typed
+        or preset views, savefig and the clipboard copy alike. The 3D axes
+        is rebuilt on every redraw, so the wrap never stacks. Anything that
+        goes wrong while ranking leaves the zorders alone and still draws."""
+        ax._sparta_depth_lines = (list(items), float(xmid), float(zmid))
+        if getattr(ax, "_sparta_depth_hooked", False):
+            return
+        ax._sparta_depth_hooked = True
+        _draw = ax.draw
+        rank = self._wf3d_rank_lines
+
+        def draw(*args, **kwargs):
+            try:
+                its, xm, zm = ax._sparta_depth_lines
+                rank(its, xm, zm, ax.get_proj())
+            except Exception:
+                pass
+            return _draw(*args, **kwargs)
+        ax.draw = draw
 
     def _is_d(self, r):
         """This trace is a decompression one AND the D style is switched
@@ -19478,6 +19563,7 @@ class App:
                         _frgb = _torgb(_ecn)
                     except Exception:
                         _frgb = (0, 0, 0)
+            _depth_items = []
             for rank, (r, (x, z)) in enumerate(zip(shown, ridges)):
                 col = self._trace_color(r, cmap_name, shown, _basis)
                 lcol = col if color_lines else _frgb
@@ -19486,9 +19572,14 @@ class App:
                     dict(self._markevery(self._trace_line_kw(r, lw), len(x)),
                          color=lcol),
                     self._is_d(r))
-                for _l in (_l3, getattr(_l3, "_sparta_bi", None)):
+                _bi3 = getattr(_l3, "_sparta_bi", None)
+                for _l in (_l3, _bi3):
                     if _l is not None:
                         _l.set_clip_on(False)
+                _depth_items.append((ypos[rank], _l3, _bi3))
+            # plain lines paint in the order added; rank them far to near
+            # from the live camera on every draw, the way the walls are
+            self._wf3d_depth_order_lines(self.ax, _depth_items, _xmid, _zmid)
             zpad = (zhi - zlo) * 0.03 or 0.01
             self.ax.set_zlim(zlo - zpad, zhi + zpad)
 
@@ -19536,11 +19627,32 @@ class App:
                     for _l in fl:
                         _l.set_clip_on(False)
 
-        # label the pressure axis with the real GPa values
-        if even:
+        # label the pressure axis with the real GPa values. A typed Y major
+        # step replaces the locator later (_apply_axis_ticks), so the labels
+        # must not depend on the ticks landing exactly on the traces.
+        _ystep = self._typed_major_step(self.ymaj)
+        if even and _ystep:
+            # display positions: a tick within a hair of a trace gets that
+            # trace's series value, any other tick stays blank
+            from matplotlib.ticker import FuncFormatter
+            _yp = np.asarray(ypos, dtype=float)
+            _ylab = ["%.1f" % p for p in pvals]
+            _ytol = max(1e-6 * float(_yp.max() - _yp.min()), 1e-9)
+
+            def _ynear(v, _p=None):
+                try:
+                    i = int(np.argmin(np.abs(_yp - v)))
+                    return _ylab[i] if abs(_yp[i] - v) <= _ytol else ""
+                except Exception:
+                    return ""
+            self.ax.set_yticks(list(ypos))
+            self.ax.yaxis.set_major_formatter(FuncFormatter(_ynear))
+        elif even:
             self.ax.set_yticks(list(ypos))
             self.ax.set_yticklabels(["%.1f" % p for p in pvals])
-        elif n <= 16:
+        elif n <= 16 and not _ystep:
+            # real series units: a typed step gets plain numeric labels at
+            # its multiples, the same as more than 16 traces always do
             self.ax.set_yticks(list(pvals))
             self.ax.set_yticklabels(["%.1f" % p for p in pvals])
 
