@@ -20,6 +20,21 @@ Filename grammar (case-insensitive, optional trailing .csv twin tolerated):
 Measurements with an incomplete channel set (e.g. background only) load as
 raw counts; absorbance needs all of sample + background + dark.
 
+Result record (one dict per trace, from process_group / run):
+    label dac sample pressure_str pressure_val rep branch_tag
+    wl wn absorbance dark_c bg_c samp_c
+  The record holds the LATEST retake of its group. Two optional keys carry
+  every retake so repeat statistics are possible (process_group adds them;
+  load_processed_folder records and records built by callers may lack them,
+  so read them with r.get()):
+    rep_abs  2-D ndarray, one row per retake (oldest first, the record's own
+             retake last, so rep_abs[-1] matches absorbance), on the record's
+             wl grid; a retake measured on another grid is interpolated onto
+             it (NaN outside its range). float64, or float32 when the group
+             has more than 4 retakes.
+    rep_ids  list of the retake indices (ints), one per rep_abs row.
+  Neither key reaches the CSV: the columns and file names are unchanged.
+
 Pure functions, no GUI imports, so this module is unit-testable on its own.
 
 NQT / Lee Lab -- Jun 2026
@@ -800,11 +815,19 @@ def scan_folder(in_dir, profile=None, overrides=None):
 # ---------------------------------------------------------------------------
 # Concatenation + absorbance
 # ---------------------------------------------------------------------------
-def _concat_segments(seg_by_seq, seqs):
-    """Concatenate counts over the given seqs (ascending). Returns (wl, cts)."""
+def _concat_segments(seg_by_seq, seqs, cache=None):
+    """Concatenate counts over the given seqs (ascending). Returns (wl, cts).
+    `cache` (optional dict path -> (wl, cts)) lets retakes that share a
+    channel file read it once."""
     wl_parts, ct_parts = [], []
     for s in seqs:
-        w, c = read_spectrum(seg_by_seq[s])
+        p = seg_by_seq[s]
+        if cache is None:
+            w, c = read_spectrum(p)
+        else:
+            if p not in cache:
+                cache[p] = read_spectrum(p)
+            w, c = cache[p]
         wl_parts.append(w)
         ct_parts.append(c)
     return np.concatenate(wl_parts), np.concatenate(ct_parts)
@@ -816,6 +839,82 @@ def _pick_source(meas_dict, rep):
         return rep, meas_dict[rep]
     k = max(meas_dict)
     return k, meas_dict[k]
+
+
+def _rep_curve(names, meas, present, anchor, arep, warn, cache=None):
+    """One retake's channels on the anchor's grid.
+
+    names = (dac, sample, pstr) for the warning text. Returns
+    (wl, s_c, b_c, d_c, absb) or None when the channels share no segment.
+    Absorbance is all-NaN unless sample + background + dark are present."""
+    dac, sample, pstr = names
+    srcs = {anchor: meas[anchor][arep]}
+    for m in present:
+        if m != anchor:
+            _, srcs[m] = _pick_source(meas[m], arep)
+
+    common = sorted(set.intersection(*(set(s) for s in srcs.values())))
+    if not common:
+        if warn:
+            warn("%s_%s_%s rep%d: no shared segments -- skipped"
+                 % (dac, sample, pstr, arep))
+        return None
+
+    grids = {}
+    for m in present:
+        w, c = _concat_segments(srcs[m], common, cache)
+        o = np.argsort(w)
+        grids[m] = (np.asarray(w, float)[o], np.asarray(c, float)[o])
+    wl = grids[anchor][0]
+    lens = {len(g[0]) for g in grids.values()}
+    same_grid = (len(lens) == 1 and all(
+        np.array_equal(grids[m][0], wl) for m in present))
+    chans = {}
+    if same_grid:
+        for m in present:
+            chans[m] = grids[m][1]
+    else:
+        # channels sit on different wavelength grids (a truncated or
+        # differently-binned segment). Align every channel to the anchor
+        # grid by interpolation; points outside a channel's own range
+        # become NaN (absorbance there is undefined, not extrapolated).
+        if warn:
+            warn("%s_%s_%s rep%d: channel grids differ %s -- aligned by "
+                 "wavelength (interpolated onto the %s grid)"
+                 % (dac, sample, pstr, arep, sorted(lens), anchor))
+        for m in present:
+            gw, gc = grids[m]
+            if np.array_equal(gw, wl):
+                chans[m] = gc
+                continue
+            yc = np.interp(wl, gw, gc, left=np.nan, right=np.nan)
+            chans[m] = yc
+
+    def _ch(name):
+        return chans[name] if name in chans else np.full(len(wl), np.nan)
+    s_c, b_c, d_c = _ch("sample"), _ch("background"), _ch("dark")
+
+    if len(present) == 3:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            trans = (s_c - d_c) / (b_c - d_c)
+            absb = -np.log10(trans)
+        absb[~np.isfinite(absb)] = np.nan
+    else:
+        absb = np.full(len(wl), np.nan)
+    return wl, s_c, b_c, d_c, absb
+
+
+def _on_grid(wl_to, wl_from, y):
+    """y (on wl_from) resampled onto wl_to; outside wl_from's range is NaN.
+    Same grid: y unchanged."""
+    if wl_from.shape == wl_to.shape and np.array_equal(wl_from, wl_to):
+        return y
+    if wl_from.size < 2:
+        return np.full(wl_to.shape, np.nan)
+    o = np.argsort(wl_from)
+    xf, yf = wl_from[o], y[o]
+    ok = np.isfinite(xf)
+    return np.interp(wl_to, xf[ok], yf[ok], left=np.nan, right=np.nan)
 
 
 def process_group(gkey, group, warn=None):
@@ -831,9 +930,14 @@ def process_group(gkey, group, warn=None):
     all-NaN) so single-channel collections can still be plotted and QC'd.
     Missing channels are NaN-filled to keep the result schema constant.
 
+    Every retake of the anchor is also built the same way (quietly: only
+    the latest one logs) and attached as rep_abs / rep_ids (see the module
+    docstring, "Result record").
+
     Returns list of result dicts (0 or 1 element):
       {label, dac, sample, pressure_str, pressure_val, rep,
-       wl (nm), wn (cm^-1), absorbance, dark_c, bg_c, samp_c}
+       wl (nm), wn (cm^-1), absorbance, dark_c, bg_c, samp_c,
+       rep_abs, rep_ids}
     """
     dac, sample, pstr, branch = gkey
     meas = group["meas"]
@@ -844,61 +948,14 @@ def process_group(gkey, group, warn=None):
         return results
     full = len(present) == 3
     anchor = present[0]
+    names = (dac, sample, pstr)
+    cache = {}
 
     for arep in [max(meas[anchor])]:
-        srcs = {anchor: meas[anchor][arep]}
-        for m in present:
-            if m != anchor:
-                _, srcs[m] = _pick_source(meas[m], arep)
-
-        common = sorted(set.intersection(*(set(s) for s in srcs.values())))
-        if not common:
-            if warn:
-                warn("%s_%s_%s rep%d: no shared segments -- skipped"
-                     % (dac, sample, pstr, arep))
+        curve = _rep_curve(names, meas, present, anchor, arep, warn, cache)
+        if curve is None:
             continue
-
-        grids = {}
-        for m in present:
-            w, c = _concat_segments(srcs[m], common)
-            o = np.argsort(w)
-            grids[m] = (np.asarray(w, float)[o], np.asarray(c, float)[o])
-        wl = grids[anchor][0]
-        lens = {len(g[0]) for g in grids.values()}
-        same_grid = (len(lens) == 1 and all(
-            np.array_equal(grids[m][0], wl) for m in present))
-        chans = {}
-        if same_grid:
-            for m in present:
-                chans[m] = grids[m][1]
-        else:
-            # channels sit on different wavelength grids (a truncated or
-            # differently-binned segment). Align every channel to the anchor
-            # grid by interpolation; points outside a channel's own range
-            # become NaN (absorbance there is undefined, not extrapolated).
-            if warn:
-                warn("%s_%s_%s rep%d: channel grids differ %s -- aligned by "
-                     "wavelength (interpolated onto the %s grid)"
-                     % (dac, sample, pstr, arep, sorted(lens), anchor))
-            for m in present:
-                gw, gc = grids[m]
-                if np.array_equal(gw, wl):
-                    chans[m] = gc
-                    continue
-                yc = np.interp(wl, gw, gc, left=np.nan, right=np.nan)
-                chans[m] = yc
-
-        def _ch(name):
-            return chans[name] if name in chans else np.full(len(wl), np.nan)
-        s_c, b_c, d_c = _ch("sample"), _ch("background"), _ch("dark")
-
-        if full:
-            with np.errstate(divide="ignore", invalid="ignore"):
-                trans = (s_c - d_c) / (b_c - d_c)
-                absb = -np.log10(trans)
-            absb[~np.isfinite(absb)] = np.nan
-        else:
-            absb = np.full(len(wl), np.nan)
+        wl, s_c, b_c, d_c, absb = curve
 
         wn = np.where(wl > 0, 1.0e7 / wl, np.nan)  # nm -> cm^-1
         label = "%s %s %.2f GPa" % (dac, sample, group["pressure_val"])
@@ -914,12 +971,28 @@ def process_group(gkey, group, warn=None):
             if warn:
                 warn("%s_%s_%s: raw channel(s) only (%s) -- no absorbance"
                      % (dac, sample, pstr, ", ".join(present)))
+
+        # retakes, oldest first, the latest (this record's) last
+        rep_ids, rows = [], []
+        for rr in sorted(meas[anchor]):
+            if rr == arep:
+                rows.append(absb)
+            else:
+                c = _rep_curve(names, meas, present, anchor, rr, None, cache)
+                if c is None:
+                    continue
+                rows.append(_on_grid(wl, c[0], c[4]))
+            rep_ids.append(rr)
+        rep_abs = np.vstack(rows) if rows else np.empty((0, len(wl)))
+        rep_abs = rep_abs.astype(np.float32 if len(rows) > 4 else float)
+
         results.append({"label": label, "dac": dac, "sample": sample,
                         "pressure_str": pstr,
                         "pressure_val": group["pressure_val"], "rep": arep,
                         "branch_tag": branch,
                         "wl": wl, "wn": wn, "absorbance": absb,
-                        "dark_c": d_c, "bg_c": b_c, "samp_c": s_c})
+                        "dark_c": d_c, "bg_c": b_c, "samp_c": s_c,
+                        "rep_abs": rep_abs, "rep_ids": rep_ids})
     return results
 
 
@@ -970,14 +1043,46 @@ def write_absorbance_csv(result, out_dir, extra=None, branch=None):
                              % (name, "x".join(str(d) for d in arr.shape), n))
         header.append(name)
         cols.append(arr)
+    # zip() stopped at the shortest base column; keep that row count.
+    nrows = min(len(c) for c in cols)
+    strcols = [_csv_cells(c, nrows) for c in cols]
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(header)
-        for row in zip(*cols):
-            w.writerow(["" if (isinstance(v, (float, np.floating))
-                               and np.isnan(v)) else v
-                        for v in row])
+        if any(s is None for s in strcols):
+            # a column the fast path cannot vouch for (lists, float32,
+            # objects): the original cell-by-cell loop, unchanged
+            for row in zip(*cols):
+                w.writerow(["" if (isinstance(v, (float, np.floating))
+                                   and np.isnan(v)) else v
+                            for v in row])
+        elif nrows:
+            # float repr / int str never holds a comma, quote or newline, so
+            # the csv module would write every cell bare: join directly.
+            f.write("\r\n".join(map(",".join, zip(*strcols))))
+            f.write("\r\n")
     return path
+
+
+def _csv_cells(col, nrows):
+    """Cell strings for one writer column, exactly as csv.writer would
+    write the old per-cell values, or None when the column is not a plain
+    1-D float64 / integer ndarray (the caller then uses the slow loop).
+
+    float64: csv writes repr(float) for np.float64, NaN becomes "".
+    integer: csv writes str(int)."""
+    if type(col) is not np.ndarray or col.ndim != 1:
+        return None
+    kind = col.dtype.kind
+    if kind == "f" and col.dtype.itemsize == 8:
+        col = col[:nrows]
+        cells = list(map(repr, col.tolist()))
+        for i in np.flatnonzero(np.isnan(col)).tolist():
+            cells[i] = ""
+        return cells
+    if kind in "iu":
+        return list(map(str, col[:nrows].tolist()))
+    return None
 
 
 def load_processed_folder(in_dir, log=None):
@@ -988,7 +1093,10 @@ def load_processed_folder(in_dir, log=None):
     Dark, Background, Sample); blank cells -> NaN. Columns are found BY NAME,
     so the R20 extras a file may carry after those six (Absorbance_notch,
     Background_notch, Sample_notch, the smoothed columns, a formula's) are
-    read past and ignored, whatever order they sit in. A file with no
+    read past and ignored, whatever order they sit in; so are the optional
+    v1.5.1 columns (Absorbance_mean, Absorbance_sd, N_repeats, Valid,
+    Absorbance_minus_ref, Absorbance_over_ref) and any column this reader
+    does not know. A file with no
     Wavelength_nm header is skipped. Legacy *_absorbance_notch.csv companions
     (written before R20 retired the standalone notch file) and files that do
     not match are ignored.
@@ -1020,7 +1128,11 @@ def load_processed_folder(in_dir, log=None):
         keys = ["wavelength_nm", "absorbance", "dark", "background", "sample"]
         data = {k: [] for k in keys}
         try:
-            with open(path, "r", newline="") as f:
+            # utf-8-sig + replace: a BOM (a spreadsheet re-save) or a
+            # non-ASCII extra header must not make the whole file unreadable
+            # (the old locale-default open could raise and skip it).
+            with open(path, "r", newline="", encoding="utf-8-sig",
+                      errors="replace") as f:
                 rd = csv.reader(f)
                 header = next(rd, [])
                 idx = {h.strip().lower(): i for i, h in enumerate(header)}
