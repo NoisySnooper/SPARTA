@@ -1,339 +1,99 @@
 NAMING SYSTEM
 
-A Run reads five things from every file: the DAC, the sample, the
-value of the experiment variable, the channel (sample / background /
-dark) and the grating segment.
+A Run reads five pieces from each file name: DAC, sample, value,
+channel and grating segment. A branch tag (C or D) and a retake are
+optional. A naming profile says where each piece sits. The button
+under the Input box opens the profile editor.
 
 
-TOKENS
+THE BUILT-IN PROFILE
 
-  A token is whatever sits between two separators.
-
-      vis_Y04_Arch29_26p0_s.003
-      \_/ \_/ \____/ \__/ \/ \_/
-       1   2    3      4   5  segment suffix
-
-    Tokens 1 to 5 here are the prefix, the DAC id, the sample id,
-    the value and the channel keyword. The segment suffix splits off
-    before tokenizing, and empty tokens drop out.
-
-  A profile assigns a meaning to each token position, in order:
-
-      dac       the cell id. Required, unless a default gives it.
-      sample    the sample id. Required, unless a default gives it.
-      pressure  the value of the Series variable. Optional.
-      role      the channel keyword (sample / background / dark).
-      branch    the compression / decompression tag.
-      rep       the retake number.
-      ignore    a piece the pipeline does not need.
-
-    'pressure' is the internal field name; the dialog shows the
-    Series variable's name.
-
-
-THE TWO KINDS OF PROFILE
-
-  22-IR-1 default (built-in): a fixed grammar, read-only, stable
-    across releases.
+  The profile '22-IR-1 default' is read-only and reads this grammar:
 
       vis_{DAC}_{Sample}[_{Pressure}][_bg|_s][_C|_D][_rep][.{seq}]
 
-    - the name starts with 'vis' and carries at least three
-      underscore-separated tokens
-    - a bare name = dark, _bg = background, _s = sample
-    - _C / _D is the branch tag, _2 / _3 a retake, in either order
-    - the value uses 'p' for the decimal: 1p39 = 1.39. A missing
-      value token reads as 0, with a note in the log
-    - the segment suffix is a dot plus digits (.001 .. .00N). A file
-      with no suffix is segment 1
-    - a trailing '.csv' twin is tolerated and deduplicated
-
-      vis_Y04_Arch29_26p0_s.003
-        DAC       Y04
-        sample    Arch29
-        value     26.0
-        channel   sample
-        branch    none
-        retake    1
-        segment   3
-
-    Rejections:
-
-      vis_Y04_Arch29_26p0_s_r.003   unrecognized trailing token
-      vis_Y04_Arch29_26p0_sA.003    unrecognized trailing token
-      vis_Y04_Arch29_bg.001.002     malformed (extra extension)
-      vis_Y04_Arch29_26p0_s.abc     segment is not numeric
-      Y04_Arch29_26p0_s.003         does not match
-                                    vis_DAC_SAMPLE[_PRESSURE]
-
-    The built-in accepts bg / s / C / D / a digit retake. The fix is
-    a custom profile or a per-file fix.
-
-  Custom profiles: everything above becomes editable, saved under
-    a name and surviving restarts.
+  - The name starts with vis and has at least three tokens.
+  - No channel token means dark, _bg means background, _s sample.
+  - _C or _D is the branch. A digit token is the retake. Either may
+    come first.
+  - The value uses p as the decimal mark: 1p39 is 1.39.
+  - A missing value reads as 0, and the log says so.
+  - The segment is the digits after the last dot. No dot means
+    segment 1.
 
 
-THE PROFILE FIELDS
+CUSTOM PROFILE FIELDS
 
-  Prefix
-    A fixed first token, matched case-insensitively and consumed
-    ('vis' in the classic names). Another first token is skipped
-    with "missing prefix '<x>'".
+  Field                 What it sets                    Example
+  Prefix                fixed first token, dropped      vis
+  Separator             text between tokens             _ or _,-
+  <Series> decimal      decimal mark of the value       p . or ,
+  Strip units           unit text cut from the value    gpa,kbar
+  Segment sep           text before the segment         . or _seg
+  Numbering             digits (.001) or letters (.a)   digits
+  No number =           segment of a bare name          1 or reject
+  Channel keyword(s)    background, sample, dark        bg,ref
+  Branch keyword(s)     compression, decompression      c / d
+  Default DAC Name      DAC when names omit it          Y04
+  Default Sample Name   sample when names omit it       Arch29
+  Token order           meaning of each token           chips
 
-  Separator
-    The text between tokens, usually _ or -. Comma-separate
-    alternatives ('_,-'), tried longest-first.
-
-  Value decimal (labelled with the Series variable's name)
-    'p' reads 12p5 as 12.5, '.' reads 12.5, ',' reads 12,5. '.' and
-    ',' are accepted whatever you pick.
-
-  Strip units
-    Unit text removed from the END of the value token, comma-
-    separated and case-insensitive: with 'gpa,kbar', '15.3GPa' reads
-    as 15.3.
-
-  Segment sep
-    The text before the segment number at the end of the name, one
-    or more characters ('_seg' reads name_seg003). The RIGHTMOST
-    occurrence splits base from segment.
-
-  Numbering
-    - digits: any all-digit run, read with int(), so .001, .01 and
-      .1 all mean segment 1.
-    - letters: a = 1, b = 2 ... z = 26, then aa = 27 (spreadsheet
-      style), case-insensitive. Capped at two letters, so .txt,
-      .dat and .asc stay extensions.
-
-  No number =
-    What a bare name means: a segment index, normally 1, or
-    'reject', which skips the file with the reason "no segment
-    suffix ('<sep><segment>' required)".
-
-  Background / Sample / Dark keyword(s)
-    The token that marks each channel, comma-separated alternatives
-    (bg,ref), case-insensitive. Dark is the default role.
-
-  Compression / Decompression keyword(s)
-    The branch tag, shown as C and D on the plot, with D dashed.
-    Left blank, both fall back to c/d.
-
-  Default DAC Name / Default Sample Name
-    For single-cell folders whose names omit that piece. Put the
-    value here AND drop that label from the token order.
-
-  Token order
-    The meanings in the order the pieces appear, set by the chips
-    under 'Teach by example'.
+  Keywords, prefix, units and letter segments ignore case. DAC and
+  sample keep their case, because they become file names.
 
 
-HOW A NAME IS PARSED, STEP BY STEP
+HOW A NAME IS PARSED
 
-  1. A single trailing '.csv' is removed.
+  1. A trailing .csv is removed.
+  2. The text after the rightmost segment separator becomes the
+     segment, if it decodes. Otherwise 'No number =' applies.
+  3. The rest splits on the separator. The prefix token is dropped.
+  4. The token order walks left to right. dac and sample always take
+     a token. Value, channel, branch and retake take one only when it
+     fits, else they pass.
+  5. A token left over skips the file: "unrecognized trailing token".
+  6. Defaults fill the gaps: value 0, channel dark, retake 1.
 
-  2. The segment suffix splits off: the text after the rightmost
-     segment separator decodes under the numbering scheme. It counts
-     as a segment only when it decodes AND something is left in
-     front; otherwise the 'No number =' policy applies.
-
-  3. The rest tokenizes on the separator, and the prefix, if any,
-     matches the first token and is consumed.
-
-  4. The token order walks left to right against the remaining
-     tokens:
-
-     - dac, sample: consume the token unconditionally. A missing
-       token is an error ("missing dac token").
-     - ignore: consume a token if one is there.
-     - pressure: consume the token ONLY if it reads as a number,
-       after unit-stripping and decimal substitution; otherwise it
-       passes to the NEXT field.
-     - role: consume the token ONLY if it is a known channel
-       keyword.
-     - branch: consume the token ONLY if it is a known branch
-       keyword.
-     - rep: consume the token ONLY if it is all digits.
-
-     One token order therefore reads both vis_Y04_Arch29_bg.001 and
-     vis_Y04_Arch29_26p0_bg_C_2.001.
-
-  5. Any token left over is an error: "unrecognized trailing token".
-
-  6. Defaults fill what the name omits: value 0, channel dark,
-     retake 1, plus the DAC and sample defaults you set.
-
-
-TEACH BY EXAMPLE
-
-  Open 'Name format' from the left panel.
-
-  1. Pick a profile, or press 'Save as...' and name a new one. The
-     built-in opens read-only.
-
-  2. Set the grammar boxes: separator first, then prefix, decimal,
-     unit stripping, keywords, segment convention.
-
-  3. Under 'Teach by example', pick a filename that shows EVERY
-     piece the scheme can produce. Each token gets a chip with a
-     dropdown; set each dropdown to what that piece means. The gray
-     pieces between chips are the literal separators, and the
-     segment suffix sits at the end, captioned with how it was read.
-     Click either to jump to the box that governs it.
-
-  4. Watch the Preview, which parses every file in the folder with
-     the grammar as it stands. Green rows parsed, red rows skipped
-     with the reason, blue rows fixed by hand. The counter reads
-     "matched N / M files". The preview reads at most 500 files.
-
-  5. Press 'Use this profile'. A grammar with a problem makes the
-     button refuse and lists it:
-
-     - an empty separator
-     - an unknown field
-     - a role keyword that maps to no channel
-     - dac or sample supplied by neither a token nor a default
-     - an unusable segment scheme
-     - a bad missing-segment value
-
-
-GUESS FORMAT
-
-  'Guess format' reads the folder and proposes the whole grammar.
-  The preview is the real check.
-
-  It settles the segment convention first, scoring the candidate
-  separators (. - _ _seg -seg) against both numbering schemes. The
-  strong signal is one base recurring with SEVERAL segment values.
-  All files numbered sets 'No number =' to 'reject', some files
-  numbered sets 1.
-
-  It then takes the token separator with the most consistent token
-  count, makes a shared literal first token the prefix, and
-  classifies the rest as value, channel-keyword, branch and retake
-  columns; the first two unclaimed columns become dac and sample.
-  The keywords it knows are bg / ref / back / background, s / sam /
-  samp / sample / sig, dark / dk / drk, c / comp / up, d / dec /
-  decomp / down.
-
-  It reports "matched N / M files" as a toast and in the log. A
-  folder with fewer than two id columns, or a profile the validator
-  rejects, gets a plain default.
+  The dialog names the value field after the Series variable, such
+  as Pressure.
 
 
 WORKED EXAMPLES
 
-  Every piece present, dash-separated:
+  1. vis_Y04_Arch29_26p0_s.003 under the built-in profile.
+  2. vis-D42-fo90-15.3GPa-s-c-2.003 under a custom profile: Prefix
+     vis, Separator -, decimal '.', Strip units gpa, Segment sep '.'.
+     The token order is dac, sample, value, role, branch, rep.
+  3. 12p5_bg.001 from a single-cell folder: Prefix blank, Default DAC
+     Name Y04, Default Sample Name Arch29. The token order is value,
+     role.
 
-      vis-D42-fo90-15.3GPa-s-c-2.003
+  Ex.   DAC   Sample   Value   Channel      Branch   Rep   Seg
+  1     Y04   Arch29   26.0    sample       none     1     3
+  2     D42   fo90     15.3    sample       C        2     3
+  3     Y04   Arch29   12.5    background   none     1     1
 
-      Prefix          vis
-      Separator       -
-      Value decimal   .
-      Strip units     gpa
-      Sample keyword  s
-      Compression     c
-      Segment sep     .
-      Numbering       digits
-      Order           dac, sample, pressure, role, branch, rep
+  Ex.   File the Run writes
+  1     Y04_Arch29_26p0_absorbance.csv
+  2     D42_fo90_15p3_C_absorbance.csv
+  3     Y04_Arch29_12p5_absorbance.csv
 
-    DAC D42, sample fo90, 15.3, sample channel, compression, retake
-    2, segment 3.
-
-  Letter segments (a/b/c):
-
-      ol_run7_4p2_bg_b
-
-      Segment sep  _
-      Numbering    letters
-      No number =  1
-
-    The rightmost '_' splits 'b' off, which decodes as segment 2.
-    The segment separator and the token separator are the same
-    character here; give segments their own separator where you
-    can, such as '-b' or '_segb'.
-
-  Dash-numbered segments with underscore tokens:
-
-      quartz_C3_8p1_s-2
-
-      Separator    _
-      Segment sep  -
-      Numbering    digits
-
-    The conventions stay apart, because '-' serves the segment
-    alone.
-
-  Single-cell folder, with DAC and sample outside the names:
-
-      12p5_bg.001
-
-      Prefix               (blank)
-      Separator            _
-      Default DAC Name     Y04
-      Default Sample Name  Arch29
-      Order                pressure, role
-
-    The output CSVs are still named
-    Y04_Arch29_12p5_absorbance.csv.
-
-  A spare piece: in vis_20260731_Y04_Arch29_26p0_s.003, label the
-    date chip 'ignore'.
+  The built-in profile keeps the value token as written (26p0). A
+  custom profile writes the number with p for the decimal (15p3).
 
 
-EDGE CASES AND TRAPS
+TRAPS
 
-  Decimal character equal to the segment separator.
-    With decimal '.' and segment sep '.', a name ending in a dotted
-    value ('..._2.5') has its '5' read as a segment, because the
-    segment split runs first. Give segments a different separator,
-    or use 'p'.
+  Decimal equal to segment separator: with '.' for both, a name ending
+  in 2.5 reads the 5 as a segment. Use p as the decimal.
 
-  Token separator equal to the segment separator.
-    Legal. Any trailing token that decodes under the numbering
-    scheme becomes the segment: under 'digits' a trailing
-    retake number, under 'letters' a trailing one-letter or
-    two-letter keyword.
-
-  A value of 0.
-    Allowed and meaningful. A MISSING value token also reads as 0,
-    and the log then records "no pressure in filename, assumed
-    0 GPa".
-
-  Negative or non-finite values.
-    SPARTA takes a finite value at or above 0.
-
-  Case.
-    Prefix, channel keywords, branch keywords, unit suffixes and
-    letter segments match case-insensitively. DAC and sample ids
-    keep the case as written, because they become file names.
-
-  Two profiles, one folder.
-    One profile is active at a time. Run the majority convention,
-    and fix the minority by hand.
+  Token separator equal to segment separator: any last token that
+  decodes becomes the segment. Give segments their own separator.
 
 
-FIXING STUBBORN FILES
+FIXING ONE FILE
 
-  Double-click a preview row, or press 'Fix selected...', to type
-  its fields by hand: Channel role (dark / background / sample),
-  DAC, Sample, <Series variable>, Replicate and Segment.
-
-  A blank field keeps what the parser produced. A fix beats any
-  pattern, and a fix that supplies a channel role resurrects a
-  rejected file.
-
-  'Exclude selected' leaves the file out of the run, and the note
-  reads "excluded by user". 'Remove fix' undoes one file, 'Clear all
-  fixes' the whole folder. Fixes are stored per folder and applied
-  after parsing on every Run, Rescan and preview.
-
-
-WHERE THE PARSED VALUES GO
-
-  dac, sample and the value become the output file name stem:
-    {DAC}_{SAMPLE}_{VALUE}[_C|_D]_absorbance.csv.
-
-  The trace's identity label is "{DAC} {SAMPLE} {VALUE} GPa", plus a
-    branch tag and a retake note. The display relabels it to the
-    active Series variable's unit; the label itself holds, as the
-    key that presets, sessions and exports resolve through.
+  Double-click a Preview row, or press 'Fix selected...', to type its
+  fields. A fix beats the profile, and a fix that gives a channel
+  brings back a skipped file. 'Exclude selected' leaves a file out.
+  SPARTA stores fixes per folder and applies them on every Run.

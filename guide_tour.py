@@ -7,6 +7,8 @@ Three things live here so app.py carries almost none of it:
      docs/guide_content/*.md in the order manifest.json gives, falling back
      to the texts compiled into app.py when the folder is missing (a
      stripped-down install, or a package built without the docs tree).
+     The Quick start and Panel guide views come from QUICK_START and
+     PANEL_GUIDE below, whatever the folder holds.
      `bad_headings()` is the --selftest honesty gate: every ALL-CAPS
      heading in a LIVE gated view has to name a section that really exists
      in the right panel.
@@ -148,25 +150,269 @@ def _box_px(app, chars):
 # ---------------------------------------------------------------------------
 # 1. Guide content
 # ---------------------------------------------------------------------------
-_FALLBACK_QUICK_START = (
-    "QUICK START\n\n"
-    "1. Select the Input folder of raw segment files. Another filename\n"
-    "   scheme is taught in 'Name format', under the folder box.\n"
-    "2. Select an Output folder and press Run. SPARTA joins the grating\n"
-    "   segments of each measurement, computes absorbance, and writes one\n"
-    "   CSV per measurement to <output>/<inputname>_absorbance/. The ticks\n"
-    "   in Export > Data files pick the columns that CSV carries.\n"
-    "3. Every trace plots at once. The right panel holds six tabs, Plot,\n"
-    "   Axes, Style, Data, Fringe and Export, and 'Find a setting' at the\n"
-    "   top opens the section that holds a control.\n"
-    "4. Export tab > Figure: a Journal preset sets the column width and\n"
-    "   the house style in one pick. Export tab > Export writes the\n"
-    "   figure. The Export dialog writes the CSVs into any folder:\n"
-    "   'Export\u2026' in the left panel, 'Export data\u2026' in Export\n"
-    "   tab > Data files, or Ctrl+E.\n\n"
-    "With no data at hand, About > 'Welcome & tour...' loads a small\n"
-    "bundled demo series and walks the whole path."
+# Two views are owned by this module, not by docs/guide_content: the quick
+# start and the panel guide.  QUICK_START is the single source for the
+# in-app Quick start view, docs/QUICKSTART.pdf and the README's Quick
+# start section (quickstart_pdf_build.py writes the last two from it, and
+# tests/test_quickstart_source.py fails when they drift).  Both texts keep
+# the format contract: 72 columns, ALL-CAPS headings at column 0 naming
+# real sections, items at two spaces, continuations at four.
+QUICK_START = (
+    "QUICK START\n"
+    "\n"
+    "1. Select the Input folder, the folder that holds the raw segment\n"
+    "   files. Press Browse, paste a path and press Enter, or drag the\n"
+    "   folder onto the window.\n"
+    "2. Check the name format. The button under the Input box names the\n"
+    "   active profile; the default reads classic 22-IR-1 names. For\n"
+    "   another scheme, open it, press 'Guess format', check the Preview\n"
+    "   (green is parsed, red is skipped) and press 'Use this profile'.\n"
+    "3. Select an Output folder and press Run. SPARTA joins the grating\n"
+    "   segments of each measurement, computes the absorbance and writes\n"
+    "   one CSV per measurement to <output>/<inputname>_absorbance/.\n"
+    "\n"
+    "      A = -log10[(Sample - Dark) / (Background - Dark)]\n"
+    "\n"
+    "4. Check the data. Every trace plots at once. Click a curve to\n"
+    "   select it, and right-click it for quick actions. 'Inspect one\n"
+    "   trace' in Plot tab > Plot mode shows the raw counts.\n"
+    "5. Style the figure. In Export tab > Figure, pick a Journal preset:\n"
+    "   it sets the column width, typeface, text sizes, line weight and\n"
+    "   DPI. 'Find a setting' opens the section that holds any control.\n"
+    "6. Save the results. In Export tab > Export, 'Save plot...' writes\n"
+    "   PNG, PDF, SVG, EPS or TIFF. Ctrl+E opens the Export dialog, which\n"
+    "   writes the CSVs into any folder.\n"
+    "\n"
+    "No data at hand: Settings > About > 'Welcome & tour...' starts the\n"
+    "guided tour, which loads a small bundled demo. F1 lists the\n"
+    "shortcuts."
 )
+
+# The name the loader used before the quick start became code-owned.
+_FALLBACK_QUICK_START = QUICK_START
+
+PANEL_GUIDE = (
+    "PANEL GUIDE\n"
+    "\n"
+    "The right panel holds six tabs: Plot, Axes, Style, Data, Fringe and\n"
+    "Export. Each tab is a stack of sections. A heading names the tab,\n"
+    "then the section: 'PLOT > PLOT MODE' is the Plot mode section of the\n"
+    "Plot tab. 'Find a setting' opens the section that holds a control.\n"
+    "Quick Access, the strip above the tabs, holds second copies of\n"
+    "frequent controls; its gear picks them.\n"
+    "\n"
+    "PLOT AREA > SESSION TABS\n"
+    "  Each tab is a separate session with its own data, folders,\n"
+    "    settings and undo history. '+' opens a tab, a double-click\n"
+    "    renames it, and a middle-click closes it. NUKE clears every tab\n"
+    "    to one.\n"
+    "\n"
+    "PLOT AREA > DATA TABLE\n"
+    "  Data table (or Ctrl+D) opens the numbers of the selected trace.\n"
+    "    'Copy all (TSV)' pastes into Excel; 'Open in Excel' saves a CSV\n"
+    "    and opens it.\n"
+    "\n"
+    "LEFT PANEL > FOLDERS\n"
+    "  Input folder, Output folder, then Run, 'Export\u2026' and 'Open\n"
+    "    output'. 'Export\u2026' and Ctrl+E open the Export dialog. The arrow\n"
+    "    beside each Browse button lists the last 5 folders. 'Load\n"
+    "    previous run' reopens a finished output folder.\n"
+    "\n"
+    "LEFT PANEL > RESCAN\n"
+    "  Rescan, or F5, re-runs the folder when new files appeared. The\n"
+    "    Auto rescan pill in PLOT > PLOT MODE does the same on a timer.\n"
+    "\n"
+    "LEFT PANEL > NAME FORMAT\n"
+    "  The built-in profile reads\n"
+    "    vis_{DAC}_{Sample}[_{Pressure}][_bg|_s][_C|_D][_2|_3][.{seq}].\n"
+    "  For another scheme, open 'Name format' and label each piece of an\n"
+    "    example file name. 'Guess format' proposes a profile from the\n"
+    "    folder. The preview shows parsed files in green and skipped\n"
+    "    files in red. Double-click a file to correct it or exclude it.\n"
+    "\n"
+    "LEFT PANEL > PROGRESS AND GUIDE / NOTES\n"
+    "  Progress logs every run, rescan and action. 'Export settings'\n"
+    "    prints the plot configuration for a methods section.\n"
+    "  Guide / notes is this box. 'My notes' in its View dropdown is a\n"
+    "    scratchpad saved between launches.\n"
+    "\n"
+    "TOP BAR > THEME\n"
+    "  Six working themes sit above the divider, High Contrast and two\n"
+    "    Colorblind Safe themes (Okabe-Ito palette) among them. Themes\n"
+    "    below the line change colors only.\n"
+    "\n"
+    "TOP BAR > SETTINGS\n"
+    "  The gear beside Theme opens Settings: Font (OpenDyslexic is in the\n"
+    "    list), Text size (3 to 15, or 'auto'), Helper tips, Performance\n"
+    "    mode, Tutorial and About. Every setting applies live.\n"
+    "\n"
+    "PLOT > PLOT MODE\n"
+    "  Series variable: what the number in each file name means\n"
+    "    (Pressure GPa, Temperature K, Dose Gy, Time min, or Custom\u2026).\n"
+    "    Only the labels change.\n"
+    "  Auto rescan + every N s: one global timer, 5 to 3600 s (default\n"
+    "    30). It re-runs the folder when new files appeared.\n"
+    "  Overlay all traces: every shown trace on one set of axes.\n"
+    "  Inspect one trace: the Sample, Background and Dark counts of one\n"
+    "    trace, with its absorbance on the right axis.\n"
+    "  Thickness (fringe n*t): one point per trace from the defringe\n"
+    "    detector. An open triangle marks a detector miss.\n"
+    "  Absorbance readout at\u2026: the absorbance at one wavelength for every\n"
+    "    shown trace.\n"
+    "\n"
+    "PLOT > STACKED & 3D\n"
+    "  Mode: off, 2D stacked, 3D ridge or 3D shape (keys 1 to 4). 2D\n"
+    "    stacked shifts each trace up by Offset/step. 3D shape joins the\n"
+    "    ridges into one surface.\n"
+    "  'Auto separation (2D stacked)' picks a gap that keeps every pair\n"
+    "    of curves apart.\n"
+    "\n"
+    "PLOT > 2D PLOT OPTIONS\n"
+    "  Line style and Curve line width style the curves. Defringe compare\n"
+    "    draws the pre-defringe curve of the selected trace in gray.\n"
+    "  Decompression traces: the line style, width, opacity and marker\n"
+    "    of the D branch, under 'Style D traces apart'.\n"
+    "  Inset zoom, Aspect ratio, and View: a pan pad with Fit and Zoom.\n"
+    "    The arrows pan, +/- zoom and 0 fits.\n"
+    "\n"
+    "PLOT > 3D PLOT OPTIONS\n"
+    "  Camera: Elevation, Azimuth and Zoom, the presets Iso, Front, Side\n"
+    "    and Top, and Reset. The arrows orbit 3 degrees a step.\n"
+    "  Box & panes: which box edges draw, and how the walls look.\n"
+    "  Ridges: 3D look (walls + traces, walls only, traces only or\n"
+    "    surface), fill opacity, 3D line width, color and opacity, log Z\n"
+    "    and even rank spacing.\n"
+    "  3D shape: Relief shading, Relief strength (default 0.6),\n"
+    "    Interpolation, Show mesh, Mark measured traces and Fill\n"
+    "    underside.\n"
+    "  Graphics: potato, low, medium (the default), high or best. An\n"
+    "    exported solid always uses the full grid.\n"
+    "  Layout & speed: Stretch X/Y/Z fan the box out; the data keeps its\n"
+    "    values.\n"
+    "\n"
+    "AXES > AXIS\n"
+    "  X axis: Wavelength, Wavenumber or Photon energy (wn = 1e7/nm,\n"
+    "    eV = 1239.84/nm). Y axis: absorbance, a raw counts channel, or\n"
+    "    'formula: <name>'. Top axis mirrors a second unit. Right axis\n"
+    "    mirrors the left Y, or shows % transmittance. Flip X and Flip Y\n"
+    "    reverse an axis.\n"
+    "\n"
+    "AXES > LIMITS & SCALE\n"
+    "  X / Y / Z min and max; a blank pair fits the data. A zoom on the\n"
+    "    plot fills the boxes. 'Reset axes' clears them. Scale is linear\n"
+    "    or log.\n"
+    "\n"
+    "AXES > TICKS\n"
+    "  Major and minor spacing per axis; a blank box is automatic. Marks\n"
+    "    (out, in, inout), tick length, width and label size. X format\n"
+    "    and Y format set fixed decimals or scientific.\n"
+    "\n"
+    "AXES > FRAME & GRID\n"
+    "  Major grid and Minor grid: color, pattern, width and opacity.\n"
+    "    Spines: Axis line, Axis color and 'Hide top/right spines'.\n"
+    "\n"
+    "STYLE > COLORS & COLORMAP\n"
+    "  Colormap spreads color across the traces. The Crameri maps\n"
+    "    (batlow, roma, hawaii, lajolla) are perceptually uniform and\n"
+    "    color-blind safe. [ and ] cycle. Shades: continuous, discrete\n"
+    "    (2 to 24 Levels) or auto.\n"
+    "  'Trace colors\u2026' sets one trace by hand. 'Lock colors to all\n"
+    "    datasets' keeps a curve's color when others are hidden. 'Tint\n"
+    "    plot with theme' colors the plot page.\n"
+    "\n"
+    "STYLE > FONTS\n"
+    "  The figure typeface, with Bold and Italic per element. Italic\n"
+    "    needs a face that has one: Jost draws upright, so use Arial.\n"
+    "    Mathtext works in any label box: $\\lambda$, Fe$^{2+}$.\n"
+    "\n"
+    "STYLE > TITLE & AXIS LABELS\n"
+    "  Title and X / Y / Z label text, each with a size box, plus the\n"
+    "    title and label positions. Footnote stamps a small note at the\n"
+    "    bottom left of the page, and it exports with the figure.\n"
+    "\n"
+    "STYLE > LEGEND\n"
+    "  Show legend, Location, columns (up to 16), font size, title and\n"
+    "    key style. 'Auto-fit oversized legend' adds columns, then\n"
+    "    lowers the font size.\n"
+    "  Branch tags: the ' - C' / ' - D' suffix on legend entries. This is\n"
+    "    display only: the file names keep C and D.\n"
+    "  Direct labels at curves writes the value of each trace at its\n"
+    "    curve end, in place of a legend box.\n"
+    "\n"
+    "STYLE > COLORBAR\n"
+    "  A continuous scale across the Series variable, placed right, left,\n"
+    "    top or bottom. 'Auto: colorbar for many traces' (off by default)\n"
+    "    uses a colorbar above about 10 traces.\n"
+    "\n"
+    "STYLE > REFERENCE LINES\n"
+    "  Vertical lines at wavelengths (nm) and horizontal lines at\n"
+    "    absorbances, each set with its own color, pattern, width and\n"
+    "    opacity. 2D plots only.\n"
+    "\n"
+    "DATA > SMOOTHING\n"
+    "  Show smoothed draws the Igor 5-step smoothed curve over the raw\n"
+    "    one. 'Smoothing settings' holds the filter: cutoff, density,\n"
+    "    Hampel, split Savitzky-Golay (101 / 51 points) and jump.\n"
+    "\n"
+    "DATA > TRACES\n"
+    "  One row per loaded point. The check shows it; the D box marks it\n"
+    "    decompression. 'Decompression list\u2026' reads a .csv/.txt of\n"
+    "    decompression values. The branch letter in the file names is\n"
+    "    the C/D tag in file name row in EXPORT > DATA FILES.\n"
+    "\n"
+    "DATA > FORMULAS\n"
+    "  A formula is arithmetic over the loaded columns. S, B and D are\n"
+    "    the raw counts, wl the wavelength and A the absorbance; all four\n"
+    "    stay raw whatever the df box does. Sf, Bf and Af are defringed,\n"
+    "    As is smoothed, and t is the fringe thickness n*t in um.\n"
+    "  The dot beside a formula plots it. New / Edit opens the editor,\n"
+    "    and Save stays off until the formula is clean. SPARTA checks the\n"
+    "    text against a whitelist before anything runs.\n"
+    "\n"
+    "FRINGE > FFT REMOVAL\n"
+    "  One block per channel: a Low-pass cutoff in micron of n*t, Clear\n"
+    "    notches, and the notch list. Click a peak on the chart to notch\n"
+    "    it; click again to release it. The df box and the Defringed data\n"
+    "    row in EXPORT > DATA FILES use the same lists.\n"
+    "\n"
+    "EXPORT > PRESETS & PROJECTS\n"
+    "  A preset saves the whole control state under a name. A project\n"
+    "    adds the input and output folders, as a .json.\n"
+    "\n"
+    "EXPORT > FIGURE\n"
+    "  Journal preset sets the column width and house style of Nature,\n"
+    "    Science, RSI/AIP, APS or Elsevier: typeface, text sizes, line\n"
+    "    weight, spines, ticks and DPI. W x H in / Apply sets a custom\n"
+    "    size.\n"
+    "\n"
+    "EXPORT > EXPORT\n"
+    "  'Save plot...' writes PNG, PDF, SVG, EPS or TIFF. DPI runs from 72\n"
+    "    to 600 (default 300). 'Editable text' keeps vector text\n"
+    "    editable. 'Batch export (one per shown trace)...' saves one file\n"
+    "    per shown trace.\n"
+    "\n"
+    "EXPORT > DATA FILES\n"
+    "  The columns of each trace's CSV, for a Run and for 'Export data\u2026'.\n"
+    "  Absorbance data (always): Wavelength_nm, Wavenumber_cm-1,\n"
+    "    Absorbance, Dark, Background and Sample, one file per point,\n"
+    "    named {DAC}_{sample}_{value}[_C|_D]_absorbance.csv.\n"
+    "  Defringed data (on by default) adds Absorbance_notch,\n"
+    "    Background_notch and Sample_notch.\n"
+    "  Smoothed data (off) adds Absorbance_smoothed. Formula values (off)\n"
+    "    adds the active formula. C/D tag in file name (off) puts _C or\n"
+    "    _D in every file name.\n"
+    "  The Export dialog holds the same ticks, a Crop range in nm and a\n"
+    "    Destination folder. Crop applies to that export alone.\n"
+    "\n"
+    "EXPORT > 3D PRINTING\n"
+    "  'Export STL\u2026' writes the 3D surface as a watertight binary STL. The\n"
+    "    section is live while three or more traces are shown. Shape:\n"
+    "    'Surface cube' or 'Folder divider', a plate shaped by one trace.\n"
+    "    Size X/Y, Height Z, Base and Z exaggeration are in mm."
+)
+
+# view name -> text for the views this module owns (see guide_views)
+CODE_VIEWS = {"Quick start": QUICK_START, "Panel guide": PANEL_GUIDE}
 
 
 def _strip_markers(text):
@@ -259,6 +505,27 @@ _WORD = re.compile(r"[A-Za-z]{3,}")
 
 def _indent_of(line):
     return len(line) - len(line.lstrip(" "))
+
+
+def is_label_line(line):
+    """True for a short Title Case sub-heading with no punctuation of its
+    own: "Prefix", "Box & panes", "Mesh check", "No number =".
+
+    R21: such a label sat at an item indent with its paragraph one level
+    deeper, and the classifier joined the two ("Prefix A fixed first
+    token..."), welding the heading into the prose.  A label is at most
+    three words and 24 characters, opens with a capital or a digit, ends
+    without a sentence mark, carries no colon (that is an item lead) and
+    does not read as a sentence.
+    """
+    s = (line or "").strip()
+    if not s or len(s) > 24 or len(s.split()) > 3:
+        return False
+    if not (s[0].isupper() or s[0].isdigit()):
+        return False
+    if s[-1] in ".,;:!?" or ":" in s or _LIST_ROW.match(s):
+        return False
+    return not reads_as_prose(s)
 
 
 def _is_heading(line):
@@ -419,7 +686,7 @@ def _block_segments(lines):
             out.append(("i" if pind else "b", " " * pind + " ".join(para)))
         del para[:]
 
-    for l, k in zip(lines, kinds):
+    for j, (l, k) in enumerate(zip(lines, kinds)):
         if k == "h":
             flush()
             out.append(("h", l.strip()))
@@ -429,6 +696,16 @@ def _block_segments(lines):
             out.append(("m", l))
             continue
         ind, s = _indent_of(l), l.strip()
+        # a sub-heading label over a deeper paragraph that opens a new
+        # sentence stands alone (R21: it used to weld into that paragraph)
+        nxt = lines[j + 1] if j + 1 < len(lines) else ""
+        if (is_label_line(s) and _indent_of(nxt) > ind
+                and nxt.strip()[:1] and (nxt.strip()[0].isupper()
+                                         or nxt.strip()[0].isdigit()
+                                         or nxt.strip()[0] in "'\"(")):
+            flush()
+            out.append(("s", s) if ind == 0 else ("i", l.rstrip()))
+            continue
         if para and (_LIST_ROW.match(s) or ind < pind
                      or (ind in items
                          and (ind <= pind or _ITEM_LEAD.match(s)))):
@@ -494,6 +771,8 @@ def guide_views(builtin=None, base_dir=None, segments=None):
     contract.
     """
     builtin = dict(builtin or {})
+    # the two code-owned views win over app.py's copies and over any file
+    builtin.update(CODE_VIEWS)
     segmap = segments if isinstance(segments, dict) else None
 
     def keep(name, text, segs=None):
@@ -501,14 +780,25 @@ def guide_views(builtin=None, base_dir=None, segments=None):
         if segmap is not None:
             segmap[name] = segs if segs else [("raw", text)]
 
+    def code_view(name):
+        """(text, segs) for a code-owned view: the quick start reflowed
+        like a file view, the panel guide raw like a built-in."""
+        text = CODE_VIEWS[name]
+        if name == "Quick start":
+            segs = guide_segments(text)
+            return reflow_guide(segs), segs
+        return text, None
+
     man = load_manifest(base_dir)
     if man is None:
-        if "Quick start" not in builtin:
-            builtin["Quick start"] = _FALLBACK_QUICK_START
-        if segmap is not None:
-            for name, text in builtin.items():
-                segmap[name] = [("raw", text)]
-        return builtin
+        out = {}
+        for name in ["Quick start"] + [n for n in builtin
+                                       if n != "Quick start"]:
+            if name in CODE_VIEWS:
+                keep(name, *code_view(name))
+            else:
+                keep(name, builtin[name])
+        return out
     d = base_dir or GUIDE_DIR
     by_name = {}
     for e in man.get("views", []):
@@ -518,10 +808,15 @@ def guide_views(builtin=None, base_dir=None, segments=None):
     for n in by_name:
         if n not in order and n != "My notes":
             order.append(n)
+    if "Quick start" not in order:
+        order.insert(0, "Quick start")
     out = {}
     for name in order:
         e = by_name.get(name, {})
         text = segs = None
+        if name in CODE_VIEWS:
+            keep(name, *code_view(name))
+            continue
         if e.get("file"):
             raw = _read_text(os.path.join(d, e["file"]))
             if raw is not None:
@@ -583,6 +878,9 @@ def bad_headings(app, panel_guide="", base_dir=None):
         return bad
 
     out = scan("PANEL_GUIDE", panel_guide) if panel_guide else []
+    # the panel guide the Guide box really shows is this module's own
+    if PANEL_GUIDE != panel_guide:
+        out += scan("guide_tour.PANEL_GUIDE", PANEL_GUIDE)
     man = load_manifest(base_dir)
     if man is None:
         return out
@@ -2369,26 +2667,23 @@ TOUR_STEPS = [
     # -- Getting started ---------------------------------------------------
     # v1.4.9 R12: every string below follows the STE register. One fact per
     # sentence, sentences under 20 words, active voice, present tense, one
-    # agent ("the tool"). Control names and formulas are verbatim.
+    # agent (SPARTA). Control names and formulas are verbatim. R21 cut the
+    # words by half: one or two short paragraphs per step.
     Step(
         "welcome", C_START,
         "Welcome",
-        "The data sits on the left, the plot in the middle, the "
-        "controls in the tabs on the right.\n"
-        "\n"
-        "The tour changes no file on disk, so click freely. Esc leaves. "
-        "The arrow keys step back and forward, and 'Jump to' moves "
-        "between chapters."),
+        "The data sits on the left, the plot in the middle, the controls on "
+        "the right.\n\n"
+        "The tour changes no file on disk. Esc leaves. The arrow keys step "
+        "back and forward."),
 
     Step(
         "workspace", C_START,
         "Session tabs",
-        "The tabs above the plot are separate sessions. Each session "
-        "holds its own data, folders and undo history. '+' adds one, "
-        "and Ctrl+Tab cycles them.\n"
-        "\n"
-        "The Plot / Fringe switch sits at the far right and changes the "
-        "middle of the window.",
+        "The tabs above the plot are separate sessions, each with its own "
+        "data. '+' adds one; Ctrl+Tab cycles them.\n\n"
+        "The Plot / Fringe switch at the far right changes the middle of the "
+        "window.",
         target=_session_strip,
         avail=_has("_tabbar")),
 
@@ -2396,10 +2691,9 @@ TOUR_STEPS = [
     Step(
         "folders", C_INPUT,
         "Input and output folders",
-        "Input folder points at the raw segment files. Browse, paste a "
-        "path, or drag a folder in. Each Run makes its own subfolder "
-        "under Output, and earlier runs stay as they are.\n"
-        "\n"
+        "Input folder points at the raw segment files: Browse, paste a path, "
+        "or drag a folder in. Each Run writes its own subfolder under "
+        "Output.\n\n"
         "The demo series loads with one click.",
         target=_folder_cards,
         action=("Load the demo", load_demo),
@@ -2411,12 +2705,10 @@ TOUR_STEPS = [
     Step(
         "names", C_INPUT,
         "Name format",
-        "This button names the profile that reads the filenames. The "
-        "built-in profile reads classic 22-IR-1 names.\n"
-        "\n"
+        "This button names the profile that reads the file names. The "
+        "built-in profile reads 22-IR-1 names.\n\n"
         "vis_Y04_Arch29_26p0_s.003 is DAC Y04, sample Arch29, 26.0 GPa, "
-        "sample channel, grating segment 3.\n"
-        "\n"
+        "sample channel, grating segment 3.\n\n"
         "Click the button.",
         target=lambda a: getattr(a, "profile_btn", None),
         action=("Open it for me", lambda a: a._open_name_format()),
@@ -2427,13 +2719,9 @@ TOUR_STEPS = [
     Step(
         "names_grammar", C_INPUT,
         "The filename grammar",
-        "Prefix is what every file starts with. Separator sits between "
-        "the fields. Segment sep and Numbering describe the "
-        "grating-segment suffix.\n"
-        "\n"
-        "'No number =' indexes or rejects a file that omits the suffix. "
-        "The keyword boxes name the background, sample, dark and C / D "
-        "tags.",
+        "Prefix starts every file. Separator sits between the fields. "
+        "Segment sep and Numbering describe the grating-segment suffix. 'No "
+        "number =' handles a file without one.",
         target=in_dialog(
             NAME_FORMAT,
             lambda a, d: common_block(d, ["Prefix", "Numbering"]),
@@ -2444,11 +2732,9 @@ TOUR_STEPS = [
     Step(
         "names_teach", C_INPUT,
         "Teaching by example",
-        "One filename breaks into chips, and each chip takes a role: "
-        "DAC, sample, value, channel or ignore.\n"
-        "\n"
-        "Change a chip and read the Preview. Green is parsed; red is "
-        "skipped, with the reason beside it.",
+        "One file name breaks into chips. Give each chip a role: DAC, "
+        "sample, value, channel or ignore.\n\n"
+        "The Preview shows parsed files in green and skipped files in red.",
         target=in_dialog(
             NAME_FORMAT,
             lambda a, d: card_of(find_by_text(d, "Teach by example")),
@@ -2459,12 +2745,9 @@ TOUR_STEPS = [
     Step(
         "names_done", C_INPUT,
         "Guess, commit, close",
-        "'Guess format' reads the folder and proposes a profile, which "
-        "is usually the fastest start. 'Use this profile' commits it, "
-        "and 'Save as...' keeps it for next time.\n"
-        "\n"
-        "No change takes effect until it is committed. Close the window "
-        "and the tour carries on.",
+        "'Guess format' proposes a profile from the folder. 'Use this "
+        "profile' commits it, and 'Save as...' keeps it.\n\n"
+        "Close the window to go on.",
         target=in_dialog(
             NAME_FORMAT,
             lambda a, d: find_all_text(d, ["Guess format", "Use this profile",
@@ -2480,15 +2763,9 @@ TOUR_STEPS = [
         "run", C_INPUT,
         "Run",
         "Run joins each measurement's grating segments and computes "
-        "absorbance:\n"
-        "\n"
-        "A = -log10[(Sample - Dark) / (Background - Dark)]\n"
-        "\n"
-        "It writes one CSV per measurement and a provenance sidecar. "
-        "The ticks in Export > Data files pick the columns that CSV "
-        "carries.\n"
-        "\n"
-        "Press Run. The tour waits here.",
+        "absorbance:\n\n"
+        "A = -log10[(Sample - Dark) / (Background - Dark)]\n\n"
+        "It writes one CSV per measurement. Press Run. The tour waits here.",
         target=lambda a: getattr(a, "run_btn", None),
         action=("Run it for me", run_demo),
         wait=lambda a: bool(getattr(a, "results", None)),
@@ -2498,25 +2775,18 @@ TOUR_STEPS = [
     Step(
         "export_btn", C_INPUT,
         "Export…",
-        "The button beside Run opens the Export dialog: the same "
-        "columns as a Run, written into any folder you pick. Ctrl+E "
-        "opens it too, and so does 'Export data…' in Export tab > "
-        "Data files.\n"
-        "\n"
-        "The dialog also carries a wavelength crop. The crop applies "
-        "to that export alone, never to a Run.",
+        "This button, Ctrl+E and 'Export data\u2026' open the Export dialog. "
+        "It writes the Run's columns into any folder, with an optional "
+        "wavelength crop for that export alone.",
         target=lambda a: getattr(a, "_export_btn", None),
         avail=_has("_export_btn")),
 
     Step(
         "log", C_INPUT,
         "The progress log",
-        "Progress records every run, every rescan and every skipped "
-        "file. 'Copy log' copies all of it, and 'Export settings' "
-        "prints the plot configuration for a methods section.\n"
-        "\n"
-        "Rescan, or F5, re-runs the folder when new files appear. 'Load "
-        "previous run' reopens a finished output folder.",
+        "Progress logs every run, rescan and skipped file. Rescan, or F5, "
+        "re-runs the folder for new files. 'Load previous run' reopens a "
+        "finished output folder.",
         target=_log_block,
         avail=_has("_progress_card")),
 
@@ -2524,24 +2794,18 @@ TOUR_STEPS = [
     Step(
         "canvas", C_PLOT,
         "The plot",
-        "Every trace draws at once. Click a curve to select it, "
-        "double-click to solo it, and click a legend entry to hide that "
-        "trace.\n"
-        "\n"
-        "Right-click a curve for the quick actions: inspect, solo, "
-        "hide, toggle D, defringe compare and show in the data table.",
+        "Click a curve to select it, double-click to solo it, and click a "
+        "legend entry to hide it. Right-click a curve for the quick actions.",
         target=_plot_canvas,
         avail=_has_plot()),
 
     Step(
         "nav_pan", C_PLOT,
         "Panning",
-        "The strip under the plot is the navigation kit: Reset, the pan "
-        "hand, the zoom box and save.\n"
-        "\n"
-        "Click the hand, then drag to move the view. Click the hand "
-        "again to release it. The Limits boxes in the Axes tab follow "
-        "along.",
+        "The strip under the plot holds Reset, the pan hand, the zoom box "
+        "and save.\n\n"
+        "Click the hand, then drag the view. Click the hand again to release "
+        "it.",
         pre=arm_view,
         target=lambda a: _tb_btn(a, "pan") or _toolbar_strip(a),
         action=("Pan it for me", _pan_nudge),
@@ -2552,11 +2816,8 @@ TOUR_STEPS = [
     Step(
         "nav_zoom", C_PLOT,
         "Zooming",
-        "The magnifier works by box: drag a box and the view fills with "
-        "it. With both tools released, the wheel zooms about the "
-        "cursor.\n"
-        "\n"
-        "Zoom in on any feature. The way back is the next step.",
+        "Drag a box with the magnifier to zoom into it. With both tools "
+        "released, the wheel zooms about the cursor.",
         pre=arm_view,
         target=lambda a: _tb_btn(a, "zoom") or _toolbar_strip(a),
         action=("Zoom in for me", _zoom_nudge),
@@ -2567,11 +2828,8 @@ TOUR_STEPS = [
     Step(
         "nav_reset", C_PLOT,
         "Reset",
-        "Reset refits the 2D view and refits the 3D camera; the 0 key "
-        "does the same. Only the view changes.\n"
-        "\n"
-        "The camera button beside it saves the figure (Ctrl+S). The "
-        "Export chapter covers that.",
+        "Reset, or the 0 key, refits the 2D view and the 3D camera. The "
+        "camera button beside it saves the figure (Ctrl+S).",
         target=lambda a: _tb_btn(a, "reset") or _toolbar_strip(a),
         action=("Reset it for me", _press_reset),
         avail=lambda a: _tb_btn(a, "reset") is not None),
@@ -2579,11 +2837,9 @@ TOUR_STEPS = [
     Step(
         "plotmode", C_PLOT,
         "Overlay, Inspect, Thickness",
-        "Three views of the same data. Overlay draws everything on one "
-        "pair of axes. Inspect shows one measurement's Sample, "
-        "Background and Dark counts. Thickness plots the fringe n*t of "
-        "every trace.\n"
-        "\n"
+        "Overlay draws every trace on one pair of axes. Inspect shows the "
+        "Sample, Background and Dark counts of one measurement. Thickness "
+        "plots the fringe n*t of every trace.\n\n"
         "Select 'Inspect one trace'.",
         pre=lambda a: open_section(a, "Plot", "Plot mode"),
         target=lambda a: section_body(a, "Plot mode"),
@@ -2596,12 +2852,8 @@ TOUR_STEPS = [
     Step(
         "table", C_PLOT,
         "The data table",
-        "The plot is back on Overlay. Ctrl+D, or this button, slides a "
-        "spreadsheet out under the plot. It holds the numbers for the "
-        "selected trace, smoothed and defringed columns included.\n"
-        "\n"
-        "'Copy all (TSV)' pastes into Excel; 'Open in Excel' writes a "
-        "CSV and opens it.",
+        "Ctrl+D, or this button, opens the numbers of the selected trace "
+        "under the plot. 'Copy all (TSV)' pastes into Excel.",
         pre=_back_to_overlay,
         target=lambda a: getattr(a, "_data_btn", None),
         action=("Open the table", lambda a: a._toggle_drawer(True)),
@@ -2612,14 +2864,8 @@ TOUR_STEPS = [
     Step(
         "quick", C_PLOT,
         "Quick Access",
-        "The strip above the tabs pins frequently used controls: the "
-        "colormap, the line width, the Stacked & 3D mode, both axes and "
-        "the theme tint. Each one is the setting itself, in a second "
-        "place.\n"
-        "\n"
-        "The gear in the corner picks what lives here, in two columns "
-        "of controls and functions. Click the title to fold the strip "
-        "away.",
+        "This strip holds second copies of frequently used controls. The "
+        "gear in its corner picks what it holds.",
         target=lambda a: getattr(a, "_qa_card", None),
         avail=_has("_qa_card")),
 
@@ -2627,13 +2873,9 @@ TOUR_STEPS = [
     Step(
         "waterfall", C_ARRANGE,
         "Stacked and 3D modes",
-        "Overlay puts every trace on one baseline. '2D stacked' shifts "
-        "each trace up by the Offset/step. '3D ridge' draws one ridge "
-        "per trace, with the series value running into the page. Keys "
-        "1, 2 and 3 do the same.\n"
-        "\n"
-        "'Auto separation (2D stacked)' sets the gap from the shown "
-        "traces, and 'Auto' beside the step spreads the ridges evenly.",
+        "'2D stacked' shifts each trace up by the Offset/step. '3D ridge' "
+        "puts the series value into the page. Keys 1, 2 and 3 switch the "
+        "mode.",
         pre=lambda a: open_section(a, "Plot", "Stacked & 3D"),
         target=lambda a: section_body(a, "Stacked & 3D"),
         action=("Stack them for me", lambda a: a.wf_mode.set("2D stacked")),
@@ -2645,10 +2887,8 @@ TOUR_STEPS = [
         "opt2d", C_ARRANGE,
         "The 2D controls",
         "Line style and Curve line width style the curves. Inset zoom "
-        "magnifies an X range in a corner panel.\n"
-        "\n"
-        "'Defringe compare' draws the pre-defringe curve behind the "
-        "selected one, so the cleaning is visible.",
+        "magnifies an X range. 'Defringe compare' draws the pre-defringe "
+        "curve behind the selected one.",
         pre=lambda a: open_section(a, "Plot", "2D plot options"),
         target=lambda a: section_body(a, "2D plot options"),
         avail=_has_section("2D plot options")),
@@ -2656,12 +2896,9 @@ TOUR_STEPS = [
     Step(
         "decomp", C_ARRANGE,
         "Compression and decompression",
-        "C is compression and D is decompression. The D branch takes "
-        "its own line style, dash pattern, width, opacity and marker.\n"
-        "\n"
-        "Those settings carry into the overlay, the 2D stacked view, "
-        "the 3D ridge and the legend. One demo point carries the _D "
-        "tag.",
+        "C is compression and D is decompression. The D branch takes its own "
+        "line style, width, opacity and marker. One demo point carries the "
+        "_D tag.",
         pre=lambda a: open_section(a, "Plot", "2D plot options"),
         target=_decompression_span,
         avail=_has_section("2D plot options")),
@@ -2669,13 +2906,9 @@ TOUR_STEPS = [
     Step(
         "opt3d", C_ARRANGE,
         "The 3D scene",
-        "Camera, box and panes sit here, with what the ridges are made "
-        "of. '3D look' picks filled walls, outlines only, or surface; "
-        "surface joins adjacent traces into one sheet, colored by "
-        "series value.\n"
-        "\n"
-        "'Even rank spacing' keeps a crowded series readable, and '3D "
-        "detail (points/ridge)' buys a smoother spin.",
+        "Camera, box, panes and ridges sit here. '3D look' picks filled "
+        "walls, outlines only, or surface. 'Even rank spacing' keeps a "
+        "crowded series readable.",
         pre=lambda a: open_section(a, "Plot", "3D plot options"),
         target=lambda a: section_body(a, "3D plot options"),
         avail=_has_section("3D plot options")),
@@ -2683,11 +2916,8 @@ TOUR_STEPS = [
     Step(
         "go3d", C_ARRANGE,
         "3D ridge and 3D shape",
-        "'3D ridge' (key 3) draws every trace as a ridge, with the "
-        "series value running into the page. '3D shape' (key 4) joins "
-        "those ridges into one surface.\n"
-        "\n"
-        "Everything already styled carries over.",
+        "'3D ridge' (key 3) draws each trace as a ridge. '3D shape' (key 4) "
+        "joins the ridges into one surface. The styling carries over.",
         pre=lambda a: open_section(a, "Plot", "Stacked & 3D"),
         target=lambda a: section_body(a, "Stacked & 3D"),
         action=("3D ridge for me", _go_ridge),
@@ -2698,12 +2928,8 @@ TOUR_STEPS = [
     Step(
         "orbit3d", C_ARRANGE,
         "The 3D camera",
-        "Drag the plot and the camera orbits: left and right move the "
-        "azimuth, up and down move the elevation. The arrow keys do the "
-        "same in three-degree steps.\n"
-        "\n"
-        "The +/- keys zoom. The sliders in 3D plot options read out the "
-        "camera. Ctrl+R, or Reset, puts it back.",
+        "Drag the plot to orbit the camera. The arrow keys orbit in "
+        "three-degree steps, and +/- zoom. Ctrl+R, or Reset, puts it back.",
         pre=lambda a: (_ensure_3d(a), arm_camera(a)),
         target=_plot_canvas,
         action=("Orbit for me", _orbit_for_me),
@@ -2715,12 +2941,8 @@ TOUR_STEPS = [
     Step(
         "stretch3d", C_ARRANGE,
         "Stretch and spacing",
-        "Stretch X, Y and Z fan the 3D box out along wavelength, series "
-        "and absorbance. The data keeps its values; only the "
-        "presentation changes.\n"
-        "\n"
-        "'Reset stretch' restores the proportions, and 'Even rank "
-        "spacing' sorts an uneven series into ranks.",
+        "Stretch X, Y and Z fan the 3D box out. The data keeps its values. "
+        "'Reset stretch' restores the proportions.",
         pre=lambda a: (_ensure_3d(a),
                        open_section(a, "Plot", "3D plot options"),
                        arm_stretch(a)),
@@ -2734,13 +2956,9 @@ TOUR_STEPS = [
     Step(
         "surface3d", C_ARRANGE,
         "The surface controls",
-        "'3D shape' carries its own controls. Interpolation fills the "
-        "gaps between measured traces, and Fill underside closes the "
-        "bottom.\n"
-        "\n"
-        "'Mark measured traces' draws every measured trace on the "
-        "surface, so real data stands apart from the fill. An exported "
-        "solid always uses the full grid.",
+        "Interpolation fills the gaps between measured traces. Fill "
+        "underside closes the bottom. 'Mark measured traces' sets the real "
+        "data apart from the fill.",
         pre=lambda a: open_section(a, "Plot", "3D plot options"),
         target=_surface_rows,
         action=("Show me the surface", _go_surface),
@@ -2749,15 +2967,9 @@ TOUR_STEPS = [
     Step(
         "surface3d_look", C_ARRANGE,
         "Sheet quality",
-        "Graphics runs from potato to best, trading polygons for speed.\n"
-        "\n"
-        "'Smooth polygon edges (antialias)' softens each polygon "
-        "outline. 'Draft quality while rotating' draws a coarser sheet "
-        "during a drag. 'Show mesh' draws the edge of every polygon.\n"
-        "\n"
-        "'Relief shading' lights the surface from the north-west, and "
-        "'Relief strength' scales it from 0 to 1. Tick a box and read "
-        "the sheet.",
+        "Graphics runs from potato to best, trading polygons for speed. "
+        "'Show mesh' draws every polygon edge. 'Relief shading' lights the "
+        "surface, and 'Relief strength' scales it from 0 to 1.",
         pre=lambda a: (open_section(a, "Plot", "3D plot options"),
                        arm_section("3D plot options")(a)),
         target=_surface_look_rows,
@@ -2771,12 +2983,8 @@ TOUR_STEPS = [
         "axis", C_AXES,
         "The axes",
         "X converts between wavelength, wavenumber and photon energy. Y "
-        "picks what Overlay plots: absorbance, a raw channel, or a "
-        "formula. 'Top axis' mirrors a second unit across the top.\n"
-        "\n"
-        "The limit boxes and the plot hold one state: a zoom fills the "
-        "boxes, and a typed limit moves the plot. 'Reset axes' is the "
-        "way back.",
+        "picks absorbance, a raw channel, or a formula. A zoom fills the "
+        "limit boxes; 'Reset axes' clears them.",
         pre=lambda a: (_settle_2d(a),
                        open_section(a, "Axes", "Limits & scale"),
                        open_section(a, "Axes", "Axis"),
@@ -2790,13 +2998,9 @@ TOUR_STEPS = [
     Step(
         "ticks", C_AXES,
         "Ticks, frame and grid",
-        "Major and minor spacing sit per axis, and a blank box means "
-        "automatic. 'Auto' fills the boxes with the values matplotlib "
-        "uses now, ready to nudge. 'Marks: in' is the common journal "
-        "setting.\n"
-        "\n"
-        "Frame & grid styles both the grids and the spines, and 'Hide "
-        "top/right spines' takes one click.",
+        "Major and minor spacing are per axis, and a blank box is automatic. "
+        "'Marks: in' is the common journal setting. Frame & grid styles the "
+        "grids and the spines.",
         pre=lambda a: (open_section(a, "Axes", "Frame & grid"),
                        open_section(a, "Axes", "Ticks")),
         target=lambda a: sections_span(a, ["Ticks", "Frame & grid"]),
@@ -2806,14 +3010,9 @@ TOUR_STEPS = [
     Step(
         "colors", C_STYLE,
         "Color",
-        "The colormap spreads across the traces by series value. The "
-        "Crameri maps (batlow, roma, hawaii, lajolla) are perceptually "
-        "uniform and color-blind safe. [ and ] cycle the list.\n"
-        "\n"
-        "Shades picks continuous or discrete color, and Levels sets the "
-        "number of steps. 'Trace colors...' sets one trace by hand. "
-        "'Lock colors to all datasets' holds each curve's color when "
-        "its neighbors are hidden.",
+        "The colormap spreads across the traces by series value. The Crameri "
+        "maps are perceptually uniform and color-blind safe. [ and ] cycle "
+        "the list. 'Trace colors...' sets one trace by hand.",
         pre=lambda a: (open_section(a, "Style", "Colors & colormap"),
                        arm_section("Colors & colormap")(a)),
         target=lambda a: section_body(a, "Colors & colormap"),
@@ -2825,13 +3024,9 @@ TOUR_STEPS = [
     Step(
         "type", C_STYLE,
         "Type and labels",
-        "Fonts sets the typeface for every text element in the figure, "
-        "with Bold and Italic per element. Italic takes a face that has "
-        "one, such as Arial or Segoe UI.\n"
-        "\n"
-        "The title and the axis labels each carry their own size box. "
-        "Mathtext works in all of them: $\\lambda$ and Fe$^{2+}$ come "
-        "out typeset.",
+        "Fonts sets the figure typeface, with Bold and Italic per element. "
+        "Italic needs a face that has one, such as Arial. Mathtext works in "
+        "every label: $\\lambda$, Fe$^{2+}$.",
         pre=lambda a: (open_section(a, "Style", "Title & axis labels"),
                        open_section(a, "Style", "Fonts")),
         target=lambda a: sections_span(a, ["Fonts", "Title & axis labels"]),
@@ -2840,14 +3035,9 @@ TOUR_STEPS = [
     Step(
         "key", C_STYLE,
         "Legends and reference lines",
-        "Past about ten traces a legend covers the data. 'Direct labels "
-        "at curves' writes each value at its own curve end, styled by "
-        "Size, Distance, Bold and Backing.\n"
-        "\n"
-        "A colorbar gives one continuous scale, and the legend and the "
-        "colorbar draw together. Reference lines draws vertical "
-        "wavelengths or horizontal absorbance levels, each with its own "
-        "color, pattern and opacity.",
+        "Past about ten traces a legend covers the data. 'Direct labels at "
+        "curves' writes each value at its curve end. A colorbar gives one "
+        "continuous scale.",
         pre=lambda a: (open_section(a, "Style", "Reference lines"),
                        open_section(a, "Style", "Colorbar"),
                        open_section(a, "Style", "Legend")),
@@ -2859,11 +3049,9 @@ TOUR_STEPS = [
     Step(
         "smoothing", C_NUMBERS,
         "Smoothing",
-        "'Show smoothed' draws the smoothed curve over the raw one, and "
-        "Raw opacity sets how much raw shows through. The CSVs a Run "
-        "wrote stay as they are.\n"
-        "\n"
-        "The filter pipeline sits behind 'Smoothing settings...'.",
+        "'Show smoothed' draws the smoothed curve over the raw one. The CSVs "
+        "a Run wrote do not change.\n\n"
+        "The filters sit behind 'Smoothing settings...'.",
         pre=lambda a: open_section(a, "Data", "Smoothing"),
         target=lambda a: section_body(a, "Smoothing"),
         action=("Open it for me", lambda a: a._open_smooth_panel()),
@@ -2874,13 +3062,9 @@ TOUR_STEPS = [
     Step(
         "smooth_steps", C_NUMBERS,
         "The five filters",
-        "Saturation cutoff drops points above a ceiling. The density "
-        "filter blanks mostly-empty stretches. Hampel removes isolated "
-        "spikes and keeps real peaks. Savitzky-Golay is the smoother. "
-        "The jump filter cleans the steps where segments meet.\n"
-        "\n"
-        "Live preview is on: toggle an Enable box, or change 'Split at "
-        "(nm)', and the plot redraws.",
+        "Five filters: saturation cutoff, density, Hampel spike removal, "
+        "Savitzky-Golay smoothing, and the jump filter for segment joins. "
+        "Toggle an Enable box and the plot redraws.",
         target=in_dialog(
             SMOOTH_PANEL,
             lambda a, d: common_block(d, ["1. Saturation cutoff",
@@ -2892,11 +3076,8 @@ TOUR_STEPS = [
     Step(
         "smooth_done", C_NUMBERS,
         "Apply or cancel",
-        "Apply keeps the changes. Cancel and Escape both restore the "
-        "values the window opened with.\n"
-        "\n"
-        "Removed points become gaps. Close the window and the tour "
-        "moves on.",
+        "Apply keeps the changes. Cancel and Escape restore the values the "
+        "window opened with. Removed points become gaps.",
         target=in_dialog(
             SMOOTH_PANEL,
             lambda a, d: find_all_text(d, ["Apply", "Cancel"]),
@@ -2910,13 +3091,9 @@ TOUR_STEPS = [
     Step(
         "traces", C_NUMBERS,
         "Traces and branches",
-        "One row per loaded point. The check shows the trace, and the D "
-        "box marks it decompression. A colored dot means a quality "
-        "check fired, and a hover gives the reason.\n"
-        "\n"
-        "'Only C' and 'Only D' read one branch at a time. "
-        "'Decompression list...' tags matching traces from a plain list "
-        "of values, which suits filenames that omit the _D tag.",
+        "One row per loaded point. The check shows it, and the D box marks "
+        "it decompression. A colored dot is a quality flag: hover it for the "
+        "reason.",
         pre=lambda a: open_section(a, "Data", "Traces"),
         target=lambda a: section_body(a, "Traces"),
         avail=_has_section("Traces")),
@@ -2924,11 +3101,9 @@ TOUR_STEPS = [
     Step(
         "formulas", C_NUMBERS,
         "Formulas",
-        "Any arithmetic over the loaded columns becomes a plottable, "
-        "exportable quantity. The row dot plots that formula, and Edit, "
-        "Delete and 'Save formula CSVs' act on it.\n"
-        "\n"
-        "Press 'New...' and the tour writes one alongside you.",
+        "A formula is arithmetic over the loaded columns, plotted and "
+        "exported like data. The row dot plots it.\n\n"
+        "Press 'New...'.",
         pre=lambda a: open_section(a, "Data", "Formulas"),
         target=lambda a: section_body(a, "Formulas"),
         action=("Open the editor", lambda a: a._quantity_editor()),
@@ -2939,16 +3114,10 @@ TOUR_STEPS = [
     Step(
         "formula_expr", C_NUMBERS,
         "The expression editor",
-        "The editor takes numbers, parentheses and the operators +, -, "
-        "*, / and **. It also takes log10, log, exp, sqrt, abs, minimum "
-        "and maximum. Click a symbol under the Expression box to drop "
-        "it in at the cursor.\n"
-        "\n"
-        "Try this one:\n"
-        "\n"
-        "100 * (S - D) / (B - D)\n"
-        "\n"
-        "Nothing is stored until the formula is saved.",
+        "The editor takes numbers, parentheses, + - * / **, and log10, log, "
+        "exp, sqrt, abs, minimum and maximum. Click a symbol to insert it. "
+        "Try:\n\n"
+        "100 * (S - D) / (B - D)",
         pre=arm_formula,
         target=in_dialog(
             FORMULA_EDITOR,
@@ -2964,12 +3133,9 @@ TOUR_STEPS = [
     Step(
         "formula_done", C_NUMBERS,
         "The formula preview",
-        "The Preview card shows the formula typeset. It lists the "
-        "columns the formula uses, anything wrong with it, and the min, "
-        "max and NaN count of the first trace.\n"
-        "\n"
-        "Save stays off until the formula is clean. Name it and save, "
-        "or press Cancel.",
+        "The Preview shows the formula typeset, any problems, and the min, "
+        "max and NaN count of the first trace. Save stays off until the "
+        "formula is clean.",
         target=in_dialog(
             FORMULA_EDITOR,
             lambda a, d: (find_all_text(d, ["Save", "Cancel"]) or [])
@@ -2985,13 +3151,9 @@ TOUR_STEPS = [
     Step(
         "builtins", C_NUMBERS,
         "The built-in formulas",
-        "Absorbance and Transmittance ship read-only, written out as "
-        "formulas. 'Absorption coefficient' is ln(10) * A / t in cm^-1, "
-        "and 'A/t' is the plain ratio in um^-1.\n"
-        "\n"
-        "Both use t, the optical thickness from fringe detection. A "
-        "confident fringe gives a trace its t; the formula draws a gap "
-        "for the others.",
+        "Absorbance and Transmittance are built in and read-only. "
+        "'Absorption coefficient' is ln(10) * A / t in cm^-1, and 'A/t' is "
+        "in um^-1. t is the fringe thickness.",
         pre=lambda a: open_section(a, "Data", "Formulas"),
         target=_builtin_rows,
         avail=_has_section("Formulas")),
@@ -3013,13 +3175,9 @@ TOUR_STEPS = [
     Step(
         "fringe_why", C_FRINGE,
         "Where the fringes come from",
-        "A fine wiggle sits on top of every curve. The cell has flat, "
-        "parallel surfaces, so light bounces between them before it "
-        "leaves.\n"
-        "\n"
-        "Paths that agree give a bright fringe and paths that disagree "
-        "give a dark one. The spacing is thickness times refractive "
-        "index, so the ripple measures the cell.",
+        "The cell's flat, parallel faces bounce light back and forth. The "
+        "interference adds a fine ripple to every curve. Its spacing gives "
+        "thickness times refractive index.",
         target=_plot_canvas,
         avail=_has_plot()),
 
@@ -3027,10 +3185,8 @@ TOUR_STEPS = [
         "fringe_switch", C_FRINGE,
         "The Fringe workbench",
         "The workbench cleans the fringes and measures them. The df box "
-        "above the plot follows whatever is set here.\n"
-        "\n"
-        "Click 'Fringe' on the switch. Only the middle of the window "
-        "changes.",
+        "above the plot follows it.\n\n"
+        "Click 'Fringe' on the switch.",
         target=lambda a: getattr(a, "_view_switch", None),
         action=("Switch for me", _fringe_call("activate")),
         wait=_fringe_active,
@@ -3040,16 +3196,9 @@ TOUR_STEPS = [
     Step(
         "fringe_df", C_FRINGE,
         "The Defringe switch",
-        "'Defringe (df)' sits at the head of the Fringe column, and the "
-        "df box above the plot is the same switch.\n"
-        "\n"
-        "It is a display switch: it changes the plotted counts only. "
-        "The Defringed data row in Export > Data files decides whether a "
-        "Run and an Export add the cleaned columns. The red FFT "
-        "filtered curve in this window draws whenever something is "
-        "being filtered, whatever this box says.\n"
-        "\n"
-        "Click it and read the plotted curves.",
+        "'Defringe (df)' changes the plotted counts only. The Defringed data "
+        "row in Export > Data files decides what a Run and an Export write.\n\n"
+        "Click it and read the curves.",
         pre=lambda a: (_ensure_fringe(a), arm_defringe(a)),
         target=_defringe_row,
         action=("Toggle it for me", _toggle_defringe),
@@ -3060,12 +3209,9 @@ TOUR_STEPS = [
     Step(
         "fringe_fft", C_FRINGE,
         "The four panels",
-        "The left column shows what the described cell predicts, as an "
-        "FFT. The right column shows the measured spectra, raw and "
-        "cleaned. Background sits on top in both columns, Sample below.\n"
-        "\n"
-        "The left axis is optical path, n*t in microns. A bump there "
-        "means something in the cell is that many microns thick.",
+        "The left column shows the FFT, the right column the spectra, raw "
+        "and cleaned. Background is on top, Sample below. The FFT axis is "
+        "optical path n*t in microns.",
         pre=_ensure_fringe,
         target=_fringe_canvas,
         avail=_has("_view_switch")),
@@ -3073,12 +3219,9 @@ TOUR_STEPS = [
     Step(
         "fringe_toolbar", C_FRINGE,
         "The panel toolbar",
-        "A matplotlib toolbar sits under the four panels. Home returns "
-        "the view, and Back and Forward walk the history.\n"
-        "\n"
-        "The pan hand and the zoom rectangle act on whichever panel the "
-        "drag starts in. Save writes the four panels as an image. The "
-        "workbench gestures rest while a toolbar mode is armed.",
+        "A matplotlib toolbar sits under the panels: Home, Back, Forward, "
+        "pan, zoom and Save. Pan and zoom act on the panel the drag starts "
+        "in.",
         pre=_ensure_fringe,
         target=_fringe_toolbar,
         avail=lambda a: _alive(_fringe_toolbar(a))),
@@ -3086,13 +3229,9 @@ TOUR_STEPS = [
     Step(
         "fringe_stack", C_FRINGE,
         "The Stack card",
-        "Stack is what sits in the light path: Anvil, Medium, an "
-        "optional Layer 2, and three thicknesses. The three are d1 "
-        "lower medium, t sample and d2 upper medium.\n"
-        "\n"
-        "Colored stems mark the predicted peak positions. Nudge 't "
-        "sample (um)'. The stems sit on the measured bumps when the "
-        "description is right.",
+        "Stack describes the light path: Anvil, Medium, an optional Layer 2, "
+        "and three thicknesses. Colored stems mark the predicted peaks. "
+        "Nudge 't sample (um)' until the stems sit on the bumps.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Stack"),
                        arm_section("Stack")(a)),
@@ -3105,15 +3244,8 @@ TOUR_STEPS = [
     Step(
         "fringe_calcn", C_FRINGE,
         "Indices at a pressure",
-        "The P box holds the pressure the index models are read at. It "
-        "fills in from the loaded spectrum, and an empty box takes that "
-        "value back.\n"
-        "\n"
-        "'calc n' reads the anvil index at P. The medium and layer 2 "
-        "follow while a model drives them. The wavelength is the fringe "
-        "window's centre.\n"
-        "\n"
-        "'Ambient n (2.4168)' puts the anvil back on the ambient "
+        "The P box holds the pressure for the index models. 'calc n' reads "
+        "the anvil index at P. 'Ambient n (2.4168)' restores the ambient "
         "constant.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Stack")),
@@ -3124,16 +3256,9 @@ TOUR_STEPS = [
     Step(
         "fringe_lowpass", C_FRINGE,
         "The low-pass cutoff",
-        "The FFT removal card is the first tool to reach for. On a "
-        "channel with a fringe it treats everything rippling faster "
-        "than the cutoff as noise and removes it. Background and Sample "
-        "each take their own cutoff, from 1 to 200 micron.\n"
-        "\n"
-        "Nudge a cutoff and read the cleaned curve. The dashed line on "
-        "the chart is the same control and can be dragged; the drag "
-        "holds inside its own chart, and the tinted band right of the "
-        "line is what comes out. 'Clear notches' puts a channel back to "
-        "low-pass only.",
+        "FFT removal treats ripple faster than the cutoff as noise and "
+        "removes it. Each channel has its own cutoff, 1 to 200 micron. Nudge "
+        "one, or drag the dashed line.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "FFT removal"),
                        arm_section("FFT removal")(a)),
@@ -3146,16 +3271,9 @@ TOUR_STEPS = [
     Step(
         "fringe_edge", C_FRINGE,
         "The edge shape",
-        "'Edge' picks how the cutoff rolls off. Tanh is the shipped "
-        "shape, error function falls a little steeper over the same "
-        "width, and Hard cuts at the cutoff itself.\n"
-        "\n"
-        "The box beside it is the roll-off width, in micron of n*t. One "
-        "width past the cutoff, tanh keeps 12% of the signal and error "
-        "function keeps 8%.\n"
-        "\n"
-        "A dotted curve over the FFT panel traces the mask the two "
-        "make.",
+        "'Edge' sets the roll-off: tanh (the shipped shape), error function "
+        "(steeper) or Hard. The box beside it is the roll-off width in "
+        "micron of n*t.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "FFT removal")),
         target=_lp_edge_rows,
@@ -3164,13 +3282,8 @@ TOUR_STEPS = [
     Step(
         "fringe_notch", C_FRINGE,
         "Notching a peak",
-        "One ripple sometimes survives the low-pass. A notch is a bite "
-        "out of the transform, and removing that band removes its "
-        "ripple from the spectrum.\n"
-        "\n"
-        "Left-click within about 0.8 microns of a peak to notch it, and "
-        "click it again to take it off. 'Notch list' opens the centres "
-        "and their widths in their own window.",
+        "A notch removes one band of the transform, and its ripple with it. "
+        "Left-click near a peak to notch it, and click again to release it.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "FFT removal"),
                        arm_notches(a)),
@@ -3183,11 +3296,8 @@ TOUR_STEPS = [
     Step(
         "fringe_pin", C_FRINGE,
         "The fundamental peak",
-        "One peak is the fundamental, the real interference spacing. "
-        "The peaks at two and three times its n*t are harmonics.\n"
-        "\n"
-        "Right-click a peak to pin it as the fundamental. The same menu "
-        "hands the choice back.",
+        "The fundamental is the real interference spacing. Peaks at two and "
+        "three times its n*t are harmonics. Right-click a peak to pin it.",
         pre=_ensure_fringe,
         target=_fringe_canvas,
         avail=_has_section("FFT removal")),
@@ -3195,12 +3305,8 @@ TOUR_STEPS = [
     Step(
         "fringe_notchlist", C_FRINGE,
         "The notch list",
-        "'Notch list' opens every centre in a window of its own, one "
-        "row per notch. A ticked row is notched; an unticked row keeps "
-        "its marker on the chart.\n"
-        "\n"
-        "The box beside the tick holds that row's own half-width, in "
-        "micron. 'fine steps' moves those boxes 0.1 micron a press.",
+        "'Notch list' shows one row per notch. A ticked row is notched. The "
+        "box beside the tick is that row's half-width in micron.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "FFT removal")),
         target=_notch_list_btn,
@@ -3212,15 +3318,9 @@ TOUR_STEPS = [
     Step(
         "fringe_fundamental", C_FRINGE,
         "The Fundamental column",
-        "The radio column marks the peak the detector reports as the "
-        "fundamental. The rest are its harmonics.\n"
-        "\n"
-        "Click another row and the fundamental moves there. Click the "
-        "marked row and that channel's fundamental clears, which the "
-        "list states under the rows.\n"
-        "\n"
-        "'Clear' takes every notch off one channel. The chart's "
-        "right-click menu offers the same three states.",
+        "The radio column marks the fundamental. Click another row to move "
+        "it; click the marked row to clear it. 'Clear' removes every notch "
+        "on one channel.",
         target=in_dialog(NOTCH_LIST, _fund_rows, _notch_list_btn),
         dialog=NOTCH_LIST,
         action=("Close it for me", close_dialog(NOTCH_LIST)),
@@ -3231,17 +3331,9 @@ TOUR_STEPS = [
     Step(
         "fringe_detect", C_FRINGE,
         "The Detection card",
-        "The Detection card sits above FFT removal and holds the search "
-        "gates and the live report.\n"
-        "\n"
-        "'Window (nm)' is the wavelength range, 'n*t band (um)' the "
-        "optical path range, 'Fisher p' the significance gate and "
-        "'Agree tol' the agreement tolerance. The df pass reads the "
-        "same window, so a trace cleans over the range set here.\n"
-        "\n"
-        "SPARTA examines three stretches, and two of them agree for an "
-        "accepted answer. The Report gives the path it settled on, the "
-        "p-value and the windows that agreed.",
+        "Detection holds the search gates: 'Window (nm)', 'n*t band (um)', "
+        "'Fisher p' and 'Agree tol'. SPARTA tests three stretches, and two "
+        "must agree.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Detection")),
         target=_detection_card,
@@ -3253,19 +3345,8 @@ TOUR_STEPS = [
     Step(
         "fringe_roles", C_FRINGE,
         "The three peak roles",
-        "Three peaks, three journeys through the cell. 'Sample' is "
-        "light between the sample's two faces, 'Sample diamonds' adds "
-        "the medium against it, and 'Medium diamond' is the whole gap "
-        "between the anvils.\n"
-        "\n"
-        "The glyphs sit along the top of the panels. Drag one onto a "
-        "different peak and the drop point places it and solves the "
-        "cell in one gesture. A right-click assigns the role at the "
-        "peak under the cursor.\n"
-        "\n"
-        "A solid guide line marks a glyph SPARTA placed, a dashed guide "
-        "marks a placed one. A coincident pair steps apart onto two "
-        "rows, so either one can be pulled off.",
+        "Three peak roles: 'Sample', 'Sample diamonds' and 'Medium diamond'. "
+        "Drag a glyph onto a peak to place it and solve the cell.",
         pre=_ensure_fringe,
         target=_fringe_canvas,
         avail=_has_section("Stack")),
@@ -3273,17 +3354,9 @@ TOUR_STEPS = [
     Step(
         "fringe_solve", C_FRINGE,
         "Fit peaks",
-        "'Fit peaks:' resets every role to automatic and seeds them "
-        "from the stack. A Gaussian then refines each one onto its real "
-        "centre and SPARTA solves. Distinct fits the sample and "
-        "sample-diamond peaks apart; Shared fits them as one hump.\n"
-        "\n"
-        "A fitted Gaussian draws under each automatic role, and a joint "
-        "envelope covers the Sample pair while both roles are "
-        "automatic.\n"
-        "\n"
-        "Three peak positions and the stack give n sample, t sample, "
-        "the layer total and the whole gap L.",
+        "'Fit peaks:' resets the roles, refines each with a Gaussian and "
+        "solves. The result is n sample, t sample, the layer total and the "
+        "gap L.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Stack"),
                        arm_section("Stack")(a)),
@@ -3297,13 +3370,8 @@ TOUR_STEPS = [
     Step(
         "fringe_adopt", C_FRINGE,
         "The solved column",
-        "The answers land beside the boxes they came from: n_s beside n "
-        "sample, t_s beside t sample, the medium total beside d2 and L "
-        "beside d1.\n"
-        "\n"
-        "A fit writes them back into the inputs, so the stems relock "
-        "onto the solved geometry. A dragged glyph does the same on the "
-        "drop. Fit again until they stop moving.",
+        "The answers land beside their input boxes. A fit writes them back, "
+        "so the stems relock. Fit again until they stop moving.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Stack")),
         target=_solved_block,
@@ -3312,11 +3380,8 @@ TOUR_STEPS = [
     Step(
         "fringe_intensity", C_FRINGE,
         "Fits from the intensity",
-        "'Compute fits' runs the full amplitude fitters at the current "
-        "notch and low-pass settings. The right panels switch to the "
-        "tiered view and show the result.\n"
-        "\n"
-        "History reopens a previous run, named by the fitted n.",
+        "'Compute fits' runs the amplitude fitters at the current notch and "
+        "low-pass settings. History reopens an earlier run.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe",
                                     "Refractive Index from Intensity")),
@@ -3329,12 +3394,9 @@ TOUR_STEPS = [
     Step(
         "fringe_record", C_FRINGE,
         "Recording a series",
-        "One solved point is a data point, and a run is the whole "
-        "series. 'Plot point' files this point's solved values.\n"
-        "\n"
-        "Pressure point walks the rest, up the compression run and back "
-        "down the decompression leg. The demo turns at 8.40 GPa. "
-        "Session > 'Save session' writes the lot to disk.",
+        "'Plot point' files the solved values of this point. Pressure point "
+        "walks the series; the demo turns at 8.40 GPa. Session > 'Save "
+        "session' writes it all.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Pressure point"),
                        open_section(a, "Fringe", "Stack"),
@@ -3349,15 +3411,8 @@ TOUR_STEPS = [
         "fringe_session", C_FRINGE,
         "The session file",
         "The pressure dropdown marks each point against "
-        "series_continuity.json. A tick means the file holds this point "
-        "as it stands here, a dot means the file holds it with other "
-        "values, and a plain label is a point the file has yet to see.\n"
-        "\n"
-        "Page Up and Page Down walk the same list. A fresh point opens "
-        "seeded from the nearest preceding point in the series.\n"
-        "\n"
-        "'Save session' carries the recorded points and each point's "
-        "own inputs, and its tooltip itemises what a save would change.",
+        "series_continuity.json: a tick for saved as it stands, a dot for "
+        "saved with other values. Page Up and Page Down walk the list.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Pressure point")),
         target=_pressure_picker,
@@ -3366,13 +3421,9 @@ TOUR_STEPS = [
     Step(
         "fringe_results", C_FRINGE,
         "The results plot",
-        "'Results plot' opens the filed points as six panels. The three "
-        "refractive indices run along the top, and under each one sits "
-        "the thickness it belongs to.\n"
-        "\n"
-        "Compression points are filled circles and decompression points "
-        "are open crosses. A tick on the button means this point is "
-        "already on the plot.",
+        "'Results plot' shows the filed points in six panels: three "
+        "refractive indices on top, their thicknesses below. Filled circles "
+        "are compression, open crosses decompression.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "Stack")),
         target=_results_btn,
@@ -3382,21 +3433,11 @@ TOUR_STEPS = [
     Step(
         "fringe_defringe", C_FRINGE,
         "Cleaning the written CSVs",
-        "The df box above the plot cleans each trace at its own notch "
-        "list, cutoffs and edge. A Run and an Export follow the same "
-        "lists whenever the Defringed data row is ticked in Export > "
-        "Data files.\n"
-        "\n"
-        "The ticked boxes are the answer. With every box unticked the "
-        "trace keeps its own counts, and on a channel with a fringe a "
-        "low-pass that is on still applies. A channel with no detected "
-        "fringe passes through as it came in, and its notch column "
-        "stays blank. A trace this panel has yet to open cleans under "
-        "the global controls, at the fringe the detector finds in it.\n"
-        "\n"
-        "'Write notches file for batch' exports the same decisions as a "
-        "CSV the batch pipeline reads. 'Delete notches file' drops this "
-        "spectrum's saved rows.",
+        "The df box cleans each trace at its own notch list, cutoffs and "
+        "edge. A Run and an Export do the same while Defringed data is "
+        "ticked. A channel with no detected fringe passes through, and its "
+        "notch column stays blank.\n\n"
+        "'Write notches file for batch' exports the same decisions as a CSV.",
         pre=lambda a: (_ensure_fringe(a),
                        open_section(a, "Fringe", "FFT removal")),
         target=_notch_writers,
@@ -3405,17 +3446,9 @@ TOUR_STEPS = [
     Step(
         "fringe_guide", C_FRINGE,
         "The full reference",
-        "'Guide' beside the Plot / Fringe switch opens the workbench "
-        "reference next to the plot. It covers every marker shape, "
-        "every mouse gesture and every control on the six cards. The "
-        "same text sits under 'Fringe analysis' in the Guide box.\n"
-        "\n"
-        "'Pop out' opens the original analysis window, with its own "
-        "layout and its whole control set. The two views share one "
-        "model, so an edit in either shows in both.\n"
-        "\n"
-        "The button at the pop-out's top right fills the screen, and "
-        "F11 does the same. Escape leaves full screen.",
+        "'Guide' beside the switch opens the workbench reference next to the "
+        "plot. 'Pop out' opens the original analysis window; both share one "
+        "model. F11 fills the screen, and Escape leaves it.",
         pre=_ensure_fringe,
         target=_fringe_guide_toggle,
         avail=_has("_view_switch")),
@@ -3424,12 +3457,9 @@ TOUR_STEPS = [
     Step(
         "presets", C_EXPORT,
         "Presets and projects",
-        "A preset saves the whole control state under a name, so one "
-        "house style serves any dataset. A project saves that plus the "
-        "folders, as a .json that reopens months later.\n"
-        "\n"
-        "'Reset all' resets every plot control and asks first. The data "
-        "and the folders stay.",
+        "A preset saves the whole control state under a name. A project adds "
+        "the folders, as a .json. 'Reset all' resets every plot control and "
+        "asks first.",
         pre=lambda a: (_leave_fringe(a),
                        open_section(a, "Export", "Presets & projects")),
         target=lambda a: section_body(a, "Presets & projects"),
@@ -3438,11 +3468,9 @@ TOUR_STEPS = [
     Step(
         "figure", C_EXPORT,
         "Journal presets",
-        "One pick sets a publisher's column width and house style: "
-        "typeface, text sizes, line weight, spines, ticks and DPI. "
-        "Nature, Science, RSI/AIP, APS and Elsevier are all there.\n"
-        "\n"
-        "'Set as default' remembers one.",
+        "A Journal preset sets a publisher's column width and house style in "
+        "one pick: Nature, Science, RSI/AIP, APS or Elsevier. 'Set as "
+        "default' remembers one.",
         pre=lambda a: open_section(a, "Export", "Figure"),
         target=lambda a: section_body(a, "Figure"),
         avail=_has_section("Figure")),
@@ -3450,13 +3478,9 @@ TOUR_STEPS = [
     Step(
         "export", C_EXPORT,
         "Saving the figure",
-        "'Save plot...' writes PNG, PDF, SVG, EPS or TIFF, and the "
-        "'Also save' boxes write the extra formats beside it. 'Editable "
-        "text' keeps vector labels editable in Illustrator or Inkscape.\n"
-        "\n"
-        "'Batch export (one per shown trace)...' saves one file per "
-        "shown trace on the current styled figure. Every export leaves "
-        "a provenance sidecar.",
+        "'Save plot...' writes PNG, PDF, SVG, EPS or TIFF. 'Editable text' "
+        "keeps vector labels editable. 'Batch export' saves one file per "
+        "shown trace.",
         pre=lambda a: (open_section(a, "Export", "Export"),
                        arm_section("Export")(a)),
         target=lambda a: section_body(a, "Export"),
@@ -3469,21 +3493,11 @@ TOUR_STEPS = [
     Step(
         "data_files", C_EXPORT,
         "Data files",
-        "One list of the columns each trace's CSV carries. A Run "
-        "writes them, and an Export writes them again. Absorbance "
-        "data (always) is ticked and disabled, because a Run always "
-        "writes the base columns.\n"
-        "\n"
-        "Defringed data is on by default and appends the three notch "
-        "columns. Smoothed data, Formula values and C/D tag in file "
-        "name are off. The C/D row names the files, it does not copy "
-        "them.\n"
-        "\n"
-        "'Export data…' opens the Export dialog, and so do the left "
-        "panel's 'Export…' button and Ctrl+E. It writes one CSV per "
-        "loaded trace into a folder you pick, with an optional "
-        "wavelength crop for that export alone, under one provenance "
-        "sidecar.",
+        "These ticks pick the columns of each trace's CSV, for a Run and for "
+        "an Export. Absorbance data is always written. Defringed data is on "
+        "by default; the rest are off.\n\n"
+        "'Export data\u2026', 'Export\u2026' and Ctrl+E open the Export "
+        "dialog.",
         pre=lambda a: open_section(a, "Export", "Data files"),
         target=lambda a: section_body(a, "Data files"),
         avail=_has_section("Data files")),
@@ -3491,13 +3505,9 @@ TOUR_STEPS = [
     Step(
         "stl", C_EXPORT,
         "3D printing",
-        "The 3D surface leaves as a printable solid: the data becomes "
-        "the top face, four walls drop to a flat base, and SPARTA "
-        "checks the mesh watertight before it writes.\n"
-        "\n"
-        "Shape picks 'Surface cube' or 'Folder divider'. Size X/Y, "
-        "Height Z, Base and Z exaggeration set the print in mm. Smooth "
-        "or defringe first, because every fringe prints as a fin.",
+        "'Export STL\u2026' writes the 3D surface as a watertight solid. "
+        "Shape picks 'Surface cube' or 'Folder divider', sized in mm. Smooth "
+        "or defringe first: fringes print as fins.",
         # the section is "3D Printing" after the R2 rename and "3D shape"
         # before it; the tour points at whichever this build carries
         pre=lambda a: open_section(a, "Export", _stl_key(a)),
@@ -3508,11 +3518,8 @@ TOUR_STEPS = [
     Step(
         "find", C_SETTLE,
         "Finding a control",
-        "Type what is wanted in 'Find' (grid, legend, ridge). The "
-        "sections holding it open, and the rest fold away.\n"
-        "\n"
-        "'Collapse all' folds everything to titles. Click it again to "
-        "open them.",
+        "Type in 'Find' (grid, legend, ridge). The matching sections open "
+        "and the rest fold away. 'Collapse all' folds everything.",
         target=_find_block,
         action=("Search for 'legend'", _seed_find),
         wait=_find_used,
@@ -3522,13 +3529,9 @@ TOUR_STEPS = [
     Step(
         "guide", C_SETTLE,
         "The guide box",
-        "This box is the manual. Its View dropdown holds a quick start "
-        "and the naming system. It also holds one page per panel tab, "
-        "the workflows, the fringe workbench, the shortcut list and "
-        "troubleshooting.\n"
-        "\n"
-        "'My notes' at the bottom is a scratchpad saved between "
-        "launches.",
+        "This box is the manual. Its View dropdown holds the quick start, "
+        "the reference views and the shortcuts. 'My notes' is a scratchpad "
+        "saved between launches.",
         pre=_clear_find,
         target=_guide_card,
         avail=_has("ref")),
@@ -3536,13 +3539,8 @@ TOUR_STEPS = [
     Step(
         "chrome", C_SETTLE,
         "Theme and top bar",
-        "Theme sits up here. Six themes sit above the divider, High "
-        "Contrast and the two Colorblind Safe themes among them. Below "
-        "the line, only the colors change.\n"
-        "\n"
-        "The gear beside it opens Settings. NUKE is the hard reset and "
-        "it asks first. The two arrows at the far right hide the "
-        "panels.",
+        "Theme sits here. The gear opens Settings. NUKE is the hard reset, "
+        "and it asks first.",
         pre=_arm_theme,
         target=_top_bar,
         action=("Try another theme", _try_dark),
@@ -3553,11 +3551,8 @@ TOUR_STEPS = [
     Step(
         "settings", C_SETTLE,
         "The Settings panel",
-        "The gear on the top bar opens the Settings panel.\n"
-        "\n"
-        "It holds Font, Text size, Helper tips and Performance mode. "
-        "Tutorial and About sit at the bottom.\n"
-        "\n"
+        "The gear opens Settings: Font, Text size, Helper tips, Performance "
+        "mode, Tutorial and About.\n\n"
         "Click the gear.",
         pre=close_settings,
         target=_settings_gear,
@@ -3569,14 +3564,9 @@ TOUR_STEPS = [
     Step(
         "settings_rows", C_SETTLE,
         "The Settings rows",
-        "Font sets the typeface of the program, and OpenDyslexic is in "
-        "the list. Text size scales every control, and 'auto' reads it "
-        "from the screen.\n"
-        "\n"
-        "Helper tips switches the hover tips. Performance mode suits a "
-        "slower machine.\n"
-        "\n"
-        "Tutorial starts this tour again. About names the build.",
+        "Font sets the program typeface; OpenDyslexic is in the list. Text "
+        "size scales every control. Helper tips switches the hover tips. "
+        "Tutorial starts this tour again.",
         pre=open_settings,
         target=in_settings(_settings_rows, _settings_gear),
         avail=_has("_settings_gear_btn")),
@@ -3584,12 +3574,9 @@ TOUR_STEPS = [
     Step(
         "finish", C_SETTLE,
         "End of the tour",
-        "Folder in, Run, read the plot, style it, export it. Everything "
-        "else is detail to look up when it is needed.\n"
-        "\n"
-        "F1 lists the shortcuts, and hovering any control gives its "
-        "tip. Settings > About > 'Welcome & tour...' brings this back "
-        "at any time."),
+        "Folder in, Run, read the plot, style it, export it.\n\n"
+        "F1 lists the shortcuts. Settings > About > 'Welcome & tour...' "
+        "starts this tour again."),
 ]
 
 
@@ -4984,13 +4971,12 @@ def start_tour(app):
 WELCOME_LEAD = "A short guided tour of SPARTA."
 
 WELCOME_BODY = (
+    (
     "SPARTA turns a folder of raw grating segments into absorbance spectra "
-    "and a figure for a paper. Point it at the folder and press Run: SPARTA "
-    "joins, computes and plots every measurement.\n\n"
-    "The tour walks that path in the window itself. The program dims around "
-    "whatever is being explained, and the real controls stay clickable.\n\n"
-    "The chapters are short and any of them can be skipped. Esc leaves at "
-    "any point. A small demo dataset is bundled in."
+    "and a figure. Select the folder and press Run.\n\n"
+    "The tour walks that path in the window, and the real controls stay "
+    "clickable. Esc leaves at any point. A small demo dataset is bundled."
+)
 )
 
 

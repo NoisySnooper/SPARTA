@@ -1,20 +1,22 @@
 {
   "schema": "sparta_guide_content/v1",
-  "written_for": "SPARTA v1.5.0",
-  "source_of_truth": "app.py v1.5.0, fringe_panel.py, fringe_popout.py, engine.py, formulas.py, fringe_apply.py, fringe_notch.py, smoothing.py, README.md, DESIGN_RULES.md, PLAN_v149.md, PLAN_R19.md, PLAN_R20.md",
-  "consumer": "the wiring agent: build REF_VIEWS from `views` in `dropdown_order`",
+  "written_for": "SPARTA v1.5.1",
+  "source_of_truth": "app.py, engine.py, formulas.py, smoothing.py, fringe_panel.py, fringe_detect.py, fringe_materials.py at commit 26dcccc",
+  "consumer": "guide_tour.guide_views builds the Guide / notes dropdown from `views` in `dropdown_order`; fringe_panel.guide_text reads 30_fringe_workbench.md for the pane beside the fringe charts",
   "format_contract": {
     "line_width": "wrapped at or under 72 characters",
-    "headings": "ALL-CAPS, column 0, first character alphabetic",
-    "indent": "two spaces per nesting level, and a wrapped line continues its item at the item's indent plus two. A line indented six or more spaces renders monospace ONLY when it is a table row (three or more internal spaces, or two or more with a monospace sibling at the same indent) or a verbatim shape (a token carrying one of = -> / \\ < > { } [ ] or two digits, in a line that is not three consecutive lowercase words). Prose at six or more spaces renders as prose and joins the item above it, so a six-space indent never makes prose stand out. Set a verbatim block off with a blank line above and below, and give a table three-space column gaps",
+    "headings": "ALL-CAPS, column 0, first character alphabetic. No other line is all upper case, at any indent, because the classifier would make it a heading",
+    "sub_headings": "Sentence case, column 0, one line, a blank line below it",
+    "items": "two-space indent, continuation lines at the item's indent plus two; numbered steps '  1.' with continuations at five spaces",
+    "tables": "one line per row, three-space column gaps, no row over 72 characters. Indent two spaces, except in 30_fringe_workbench.md, where tables and formulas sit at six spaces because fringe_panel.guide_text freezes only six-space lines and joins every other block into one paragraph",
+    "formulas": "plain text on their own line at six spaces, with a blank line above and below",
     "emoji": "none",
-    "tables": "none wider than 72 characters",
-    "editorial_markers": "HTML comments <!-- v149: ... --> mark content written from PLAN_v149 rather than from shipped code. Strip them before display; act on them before shipping."
+    "editorial_markers": "HTML comments <!-- ... --> are stripped before display"
   },
   "honesty_gate": {
-    "mechanism": "app.py --selftest calls guide_tour.bad_headings(app, PANEL_GUIDE). It asserts that every ALL-CAPS line (from line 2 on) of PANEL_GUIDE and of every view here with gate='section_headings' AND live!=false is either '<TAB> > <SECTION>' built from the live _group titles, or starts with LEFT PANEL / TOP BAR / PLOT AREA.",
-    "live_flag": "A view is checked unless it carries \"live\": false. That flag is how a view written ahead of its panel ships without breaking the gate; the patch that builds the panel flips it to true in the same change.",
+    "mechanism": "app.py --selftest and tests/test_guide_tour.py call guide_tour.bad_headings(app, PANEL_GUIDE). Every ALL-CAPS line (from line 2 on) of PANEL_GUIDE and of every view here with gate='section_headings' and live!=false must be '<TAB> > <SECTION>' built from the live _group titles, or start with LEFT PANEL / TOP BAR / PLOT AREA.",
     "files_carrying_gated_headings": [
+      "10_data_input.md",
       "20_plot_tab.md",
       "21_axes_tab.md",
       "22_style_tab.md",
@@ -22,19 +24,26 @@
       "24_export_tab.md",
       "30_fringe_workbench.md"
     ],
-    "rule_for_those_files": "line 1 is the view title and is exempt (matching PANEL_GUIDE's own convention). Every other ALL-CAPS line in these six files is a valid gated heading - checked mechanically against the live _group titles. Sub-topics and prose headings inside them are deliberately Title Case so they cannot trip the gate.",
-    "verified": "all six gated files pass; every live right-panel section is documented; no file has a line over 72 characters; no emoji anywhere.  The Fringe headings are live: the Fringe tab's cards ship as _group() titles registered in _section_cat under the tab label 'Fringe'. v1.4.9 R1a moved DEFRINGE out of the Data tab into the Fringe tab (its content now heads 30_fringe_workbench.md) and reordered the notebook to Plot, Axes, Style, Data, Fringe, Export. R2 renamed the Export section '3D shape' to '3D Printing' (heading EXPORT > 3D PRINTING; the WATERFALL MODE keeps the old name). R7 regrouped the Fringe tab into Matthew Diamond's own card set. R14 put Detection back on the column as its own card, so FRINGE > DETECTION is a heading again and Panels lists the four remaining pop-outs. R14 also moved App font, App text size, Helper tips, Performance mode, Tutorial and About into the top bar's Settings panel, so TOP BAR > SETTINGS replaces TOP BAR > APP FONT, TOP BAR > APP TEXT SIZE and LEFT PANEL > PERFORMANCE MODE.",
+    "rule_for_those_files": "line 1 is the view title and is exempt. Every other ALL-CAPS line is a gated heading. Sub-topics inside them are sentence case so they cannot trip the gate.",
     "exempt_files": [
-      "00_quick_start.md",
-      "10_data_input.md",
       "11_naming_system.md",
-      "31_thickness_plots.md",
       "40_workflows.md",
+      "41_recipes_analysis.md",
       "50_shortcuts.md",
-      "60_troubleshooting.md"
+      "60_troubleshooting.md",
+      "70_reference.md",
+      "71_csv_columns.md"
     ],
-    "note_on_exempt_files": "these carry topic headings, not panel-section headings. If the gate is widened past PANEL_GUIDE, exempt these views by name rather than rewriting their headings.",
+    "note_on_exempt_files": "these carry topic headings, not panel-section headings, and none of their headings has the '<TAB> > <SECTION>' shape. Panel sections named in their prose use that shape and are real sections.",
     "gated_headings_used": [
+      "LEFT PANEL > FOLDERS",
+      "LEFT PANEL > NAME FORMAT",
+      "LEFT PANEL > RESCAN",
+      "LEFT PANEL > PROGRESS AND GUIDE / NOTES",
+      "TOP BAR > THEME",
+      "TOP BAR > SETTINGS",
+      "PLOT AREA > SESSION TABS",
+      "PLOT AREA > DATA TABLE",
       "PLOT > PLOT MODE",
       "PLOT > STACKED & 3D",
       "PLOT > 2D PLOT OPTIONS",
@@ -57,202 +66,156 @@
       "EXPORT > EXPORT",
       "EXPORT > DATA FILES",
       "EXPORT > 3D PRINTING",
-      "LEFT PANEL > FOLDERS",
-      "LEFT PANEL > NAME FORMAT",
-      "LEFT PANEL > RESCAN",
-      "LEFT PANEL > PROGRESS AND GUIDE / NOTES",
-      "TOP BAR > THEME",
-      "PLOT AREA > SESSION TABS",
-      "PLOT AREA > DATA TABLE",
       "FRINGE > STACK",
       "FRINGE > SESSION",
       "FRINGE > PRESSURE POINT",
+      "FRINGE > DETECTION",
       "FRINGE > FFT REMOVAL",
       "FRINGE > REFRACTIVE INDEX FROM INTENSITY",
-      "FRINGE > PANELS",
-      "TOP BAR > SETTINGS",
-      "FRINGE > DETECTION"
+      "FRINGE > PANELS"
     ]
   },
   "views": [
     {
       "view": "Quick start",
-      "file": "00_quick_start.md",
+      "file": null,
       "title_line": "QUICK START",
-      "replaces": "QUICK_START",
       "gate": "exempt",
-      "v149_content": false,
-      "notes": "The path from raw segment files to a figure. References the bundled demo dataset generically; no demo filename is load-bearing. Required by PLAN_v149 Phase D5c."
+      "notes": "Code-owned: guide_tour.QUICK_START is the single source for this view, docs/QUICKSTART.pdf and the README (guide_tour.CODE_VIEWS). The name is fixed: the tour opens it."
     },
     {
-      "view": "Data input",
-      "file": "10_data_input.md",
-      "title_line": "DATA INPUT",
-      "replaces": null,
+      "view": "Recipes: data and files",
+      "file": "40_workflows.md",
+      "title_line": "RECIPES: DATA AND FILES",
       "gate": "exempt",
-      "v149_content": false,
-      "notes": "Folders, run outputs, grouping rules, rescan, viewer mode. Expands the LEFT PANEL blocks of PANEL_GUIDE."
+      "notes": "Reduce a folder, fix a file name, compare traces, export data, reload a previous run, save and reuse a preset. File name kept for quickstart_pdf_build.py."
+    },
+    {
+      "view": "Recipes: analysis and figures",
+      "file": "41_recipes_analysis.md",
+      "title_line": "RECIPES: ANALYSIS AND FIGURES",
+      "gate": "exempt",
+      "notes": "Remove fringes, measure thickness, smooth, make a waterfall, export a figure, print a 3D model."
     },
     {
       "view": "Naming system",
       "file": "11_naming_system.md",
       "title_line": "NAMING SYSTEM",
-      "replaces": null,
       "gate": "exempt",
-      "v149_content": false,
-      "notes": "The deep dive: tokens, both profile kinds, every field, the parse order, teach-by-example, the guesser, worked examples (letters, .01, -1, single-cell), edge cases, per-file fixes."
+      "notes": "The file-naming specification: built-in grammar, profile fields, parse order, three worked examples, traps, per-file fixes."
+    },
+    {
+      "view": "Left panel and window",
+      "file": "10_data_input.md",
+      "title_line": "LEFT PANEL AND WINDOW",
+      "gate": "section_headings",
+      "notes": "Everything outside the right-panel tabs. File name kept from the old 'Data input' view."
     },
     {
       "view": "Plot tab",
       "file": "20_plot_tab.md",
       "title_line": "PLOT TAB",
-      "replaces": null,
-      "gate": "section_headings",
-      "v149_content": true,
-      "notes": "v149 content verified against the shipped panel (R2): the Thickness plot mode is the third radio in PLOT > PLOT MODE, the Decompression traces controls are a sub-heading inside PLOT > 2D PLOT OPTIONS, and the 3D-surface rows (Surface detail / Interpolation with its Straight-Smooth menu and its [?] / Relief shading / Fill underside / Fill color) live under their own '3D shape' sub-heading inside PLOT > 3D PLOT OPTIONS (R4 item 5) and match the on-screen labels."
+      "gate": "section_headings"
     },
     {
       "view": "Axes tab",
       "file": "21_axes_tab.md",
       "title_line": "AXES TAB",
-      "replaces": null,
-      "gate": "section_headings",
-      "v149_content": false
+      "gate": "section_headings"
     },
     {
       "view": "Style tab",
       "file": "22_style_tab.md",
       "title_line": "STYLE TAB",
-      "replaces": null,
-      "gate": "section_headings",
-      "v149_content": false
+      "gate": "section_headings"
     },
     {
       "view": "Data tab & formulas",
       "file": "23_data_tab_formulas.md",
       "title_line": "DATA TAB",
-      "replaces": null,
-      "gate": "section_headings",
-      "v149_content": true,
-      "notes": "Carries the v149 markers for the t column and the alpha / A-over-t builtins. The DEFRINGE block moved to 30_fringe_workbench.md in R1a with the section itself."
+      "gate": "section_headings"
     },
     {
       "view": "Export tab",
       "file": "24_export_tab.md",
       "title_line": "EXPORT TAB",
-      "replaces": null,
-      "gate": "section_headings",
-      "v149_content": false
+      "gate": "section_headings"
     },
     {
       "view": "Fringe analysis",
       "file": "30_fringe_workbench.md",
       "title_line": "FRINGE WORKBENCH",
-      "replaces": null,
       "gate": "section_headings",
       "live": true,
-      "v149_content": true,
-      "notes": "Checked against the shipped Fringe tab (Phase B): every control name in this view is the label on screen."
-    },
-    {
-      "view": "Thickness plots",
-      "file": "31_thickness_plots.md",
-      "title_line": "THICKNESS PLOTS",
-      "replaces": null,
-      "gate": "exempt",
-      "v149_content": true
-    },
-    {
-      "view": "Workflows",
-      "file": "40_workflows.md",
-      "title_line": "WORKFLOWS",
-      "replaces": null,
-      "gate": "exempt",
-      "v149_content": true,
-      "notes": "Goal-oriented recipes, numbered imperative steps. The data exports go through EXPORT > DATA FILES, which ticks the columns of each trace's single CSV, and the Export dialog behind 'Export data...', the left panel's 'Export...' button and Ctrl+E."
+      "notes": "The view name is fixed (fringe_panel.py and guide_tour.py name it) and so is the file name (fringe_panel.GUIDE_FILE). The pane beside the fringe charts shows this file."
     },
     {
       "view": "Absorbance reference",
-      "file": null,
-      "title_line": "ABSORBANCE",
-      "replaces": "INFO_TEXT",
+      "file": "70_reference.md",
+      "title_line": "ABSORBANCE REFERENCE",
       "gate": "exempt",
-      "v149_content": false,
-      "notes": "Existing INFO_TEXT, unchanged. Kept in the dropdown as-is."
+      "notes": "Replaces the compiled INFO_TEXT in the dropdown: the absorbance and fringe equations with citations, unit conversions, how a Run builds a spectrum, and when not to trust a result. INFO_TEXT stays the fallback when this tree is missing."
     },
     {
-      "view": "Panel guide",
-      "file": null,
-      "title_line": "PANEL GUIDE",
-      "replaces": "PANEL_GUIDE",
-      "gate": "section_headings",
-      "v149_content": false,
-      "notes": "Existing PANEL_GUIDE, unchanged. Alternative: replace it with the concatenation of 20..24 under its current preamble. The gated headings in those five files are a superset of PANEL_GUIDE's, so the honesty gate still passes; 20_plot_tab.md's LEFT PANEL / TOP BAR / PLOT AREA blocks would need de-duplicating against the preamble first."
-    },
-    {
-      "view": "Keyboard shortcuts",
-      "file": "50_shortcuts.md",
-      "title_line": "KEYBOARD SHORTCUTS",
-      "replaces": "SHORTCUTS_TEXT",
+      "view": "CSV columns",
+      "file": "71_csv_columns.md",
+      "title_line": "CSV COLUMNS",
       "gate": "exempt",
-      "v149_content": false,
-      "notes": "Verified line by line against _bind_shortcuts and the plot context menu. Also the text F1 pops up."
+      "notes": "Every CSV file and column the program writes, checked against engine.write_absorbance_csv, app._write_final_csvs, formulas.write_quantity_csv and the fringe_panel writers."
     },
     {
       "view": "Troubleshooting",
       "file": "60_troubleshooting.md",
       "title_line": "TROUBLESHOOTING",
-      "replaces": null,
       "gate": "exempt",
-      "v149_content": true,
-      "notes": "Symptom-first. Every quoted skip reason and health-flag message is copied verbatim from engine.py."
+      "notes": "Symptom, cause, fix table, then the skip reasons copied from engine.py."
+    },
+    {
+      "view": "Keyboard shortcuts",
+      "file": "50_shortcuts.md",
+      "title_line": "KEYBOARD SHORTCUTS",
+      "gate": "exempt",
+      "notes": "Checked against _bind_shortcuts and the plot context menu."
+    },
+    {
+      "view": "Panel guide",
+      "file": null,
+      "title_line": "PANEL GUIDE",
+      "gate": "section_headings",
+      "notes": "Code-owned: guide_tour.PANEL_GUIDE (guide_tour.CODE_VIEWS). The tab views above cover the same sections in more detail."
     },
     {
       "view": "My notes",
       "file": null,
       "title_line": null,
-      "replaces": null,
       "gate": "exempt",
-      "v149_content": false,
-      "notes": "The existing editable scratchpad. Must stay LAST in the dropdown and stay the only editable view."
+      "notes": "The editable scratchpad. It stays last and stays the only editable view."
     }
   ],
   "dropdown_order": [
     "Quick start",
-    "Data input",
+    "Recipes: data and files",
+    "Recipes: analysis and figures",
     "Naming system",
+    "Left panel and window",
     "Plot tab",
     "Axes tab",
     "Style tab",
     "Data tab & formulas",
     "Export tab",
     "Fringe analysis",
-    "Thickness plots",
-    "Workflows",
     "Absorbance reference",
-    "Panel guide",
-    "Keyboard shortcuts",
+    "CSV columns",
     "Troubleshooting",
+    "Keyboard shortcuts",
+    "Panel guide",
     "My notes"
   ],
-  "dropdown_order_rationale": "Task order first (get data in, understand the names), then the panel tour tab by tab in the panel's own order, then the new analysis views, then the reference material, then the two lists, then troubleshooting, then the scratchpad. 'Quick start' stays the default view for a first-run user; the settings key ref_view already remembers the last pick and falls back to 'Quick start' when the stored name is unknown, so adding views is backward compatible.",
-  "minimum_required_by_plan": [
-    "Quick start",
-    "Fringe analysis"
-  ],
+  "dropdown_order_rationale": "Tasks first (quick start, then the twelve recipes), then the naming specification, then the panel reference in window order, then the reference material, then troubleshooting and the shortcut list. An unknown stored ref_view falls back, so renamed views are safe.",
   "pdf": {
     "builder": "quickstart_pdf_build.py",
     "output": "docs/QUICKSTART.pdf",
-    "sections": [
-      "00_quick_start.md",
-      "11_naming_system.md",
-      "40_workflows.md",
-      "50_shortcuts.md"
-    ],
-    "notes": "matplotlib PdfPages only, no new dependencies. Version is parsed from app.py's APP_VERSION and can be overridden with --version. Ships inside both release zips per PLAN_v149 Phase D5d."
+    "notes": "Built from guide_tour.QUICK_START, not from a file in this folder."
   },
-  "open_questions": [],
-  "open_questions_resolved": "R2 audit: the seven questions this list carried are all settled in shipped code - Decompression traces is a sub-heading inside PLOT > 2D PLOT OPTIONS (no new gated heading); Thickness is the third Plot-mode radio; the alpha and A/t builtins and the t column ship as 23_data_tab_formulas.md documents them; the Fringe card titles are live _group() titles; the pop-out helper-guide card ships in fringe_panel.py; 00_quick_start.md names demo_data.",
-  "register": "PLAN_R19 section 3: one idea per sentence, descriptive sentences under 25 words and instructions under 20, paragraphs of six sentences or fewer, instructions in the imperative and descriptions in present-tense active voice, with SPARTA (or 'the program') as the agent. Facts stay verbatim, including control names as they read on screen, defaults, ranges, units, file names and formulas on their own lines, while motivation, reassurance, similes, asides, restated headings and marketing adjectives go, and every view lands at 40-60 percent of its former word count.",
-  "register_sweep": "R19: every view rewritten to the section-3 register; v149 markers stripped. R20: the merged CSV model (one CSV per trace, EXPORT > DATA FILES ticks its columns, the Export dialog, no *_absorbance_notch.csv and no cd_tagged subfolder) and the indent rule above applied to every view; quickstart_pdf_build.mono_line_flags mirrors that rule so the PDF and the Guide box break alike"
+  "register": "Technical journal, Simplified Technical English: sentences of 20 words or fewer, imperative for instructions, present-tense active voice for descriptions, SPARTA or 'the program' as the agent. No em dashes, no scene-setting, no praise, no version history. Control names as they read on screen."
 }

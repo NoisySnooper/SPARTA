@@ -3,7 +3,7 @@
 *SPectroscopic Absorption, Real Time Analysis* (formerly SQUISHE; originally
 the Beamline DAC Data Tool).
 
-The tool is pure Python (tkinter / numpy / scipy / matplotlib) and runs on
+SPARTA is pure Python (tkinter / numpy / scipy / matplotlib) and runs on
 macOS. Windows-only bits (Explorer open, clipboard copy) have macOS
 equivalents built in.
 
@@ -15,7 +15,7 @@ works too if you also `brew install python-tk`.
 
 ## Option A - run from source (recommended, 2 minutes)
 
-1. Unzip the tool folder anywhere user-writable (Desktop, Documents).
+1. Unzip the SPARTA folder anywhere user-writable (Desktop, Documents).
 2. In Terminal, once:  `cd` to the folder, then `chmod +x run_mac.command build_mac_app.sh`
 3. Double-click `run_mac.command`. First run builds a local environment
    (1-2 min); after that it starts in seconds.
@@ -38,7 +38,8 @@ writes the same absorbance CSVs as the Run button.
 
 ## Known macOS differences
 
-- Fonts: the UI specifies Segoe UI; macOS substitutes the system font.
-  Cosmetic only.
-- Settings (.quicklook_settings.json) save next to the tool, same as
+- Fonts: the bundled Jost face loads privately on Windows only. On macOS
+  the interface uses Jost when it is installed, and a system font
+  otherwise. Cosmetic only.
+- Settings (.quicklook_settings.json) save next to the program, same as
   Windows, so keep the folder somewhere writable.

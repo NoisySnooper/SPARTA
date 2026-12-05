@@ -120,8 +120,11 @@ def test_a_nested_item_list_breaks_into_one_paragraph_per_item():
         "      measured traces. Straight takes the shortest line.\n"
         "    Mark measured traces: draws every measured trace on the\n"
         "      sheet, each at its own series value.\n")
+    # R21: the "3D shape" label stands alone instead of welding into the
+    # first paragraph under it
     assert segs == [
-        ("i", "  3D shape The continuous sheet's own controls."),
+        ("i", "  3D shape"),
+        ("i", "    The continuous sheet's own controls."),
         ("i", "    Draft quality while rotating: draws a coarser sheet"
               " for the length of a drag. On by default."),
         ("i", "    Interpolation: how the sheet crosses the gap between"
@@ -158,7 +161,8 @@ def test_a_long_colon_phrase_is_a_sentence_not_an_item_lead():
         "      series value goes into the page.\n"
         "    3D look: walls + traces.\n")
     assert segs == [
-        ("i", "  Ridges Surface joins adjacent traces into a single"
+        ("i", "  Ridges"),
+        ("i", "    Surface joins adjacent traces into a single"
               " gradient sheet: the series value goes into the page."),
         ("i", "    3D look: walls + traces."),
     ], segs
@@ -208,6 +212,44 @@ def test_a_control_name_lead_is_a_name_not_a_wrapped_sentence():
     assert not m("'Thickness table...' lists n*t and the p-value")
     assert not m("Surface joins adjacent traces into a single gradient"
                  " sheet: wavelength across")
+
+
+# ---------------------------------------------------------------------------
+# R21: a Title Case sub-heading no longer welds into its paragraph
+# ---------------------------------------------------------------------------
+def test_a_label_over_a_deeper_paragraph_stands_alone():
+    segs = guide_tour.guide_segments(
+        "  Prefix\n"
+        "    A fixed first token, matched case-insensitively.\n"
+        "  No number =\n"
+        "    What a bare name means: a segment index.\n")
+    assert segs == [
+        ("i", "  Prefix"),
+        ("i", "    A fixed first token, matched case-insensitively."),
+        ("i", "  No number ="),
+        ("i", "    What a bare name means: a segment index."),
+    ], segs
+
+
+def test_a_column_zero_label_is_a_sub_heading():
+    segs = guide_tour.guide_segments(
+        "Mesh check\n"
+        "  SPARTA checks the mesh before it writes.\n")
+    assert segs == [("s", "Mesh check"),
+                    ("i", "  SPARTA checks the mesh before it writes.")], segs
+
+
+def test_a_short_first_line_of_a_sentence_is_not_a_label():
+    # four words, or a wrap that continues the sentence in lowercase
+    assert not guide_tour.is_label_line("The built-in profile reads")
+    assert not guide_tour.is_label_line("Defringed data:")
+    assert not guide_tour.is_label_line("It writes one file.")
+    segs = guide_tour.guide_segments(
+        "  Smoothed data\n"
+        "    adds Absorbance_smoothed.\n")
+    assert [t for t, _s in segs] == ["i"], segs
+    assert guide_tour.is_label_line("Box & panes")
+    assert guide_tour.is_label_line("3D shape")
 
 
 def test_headings_and_shortcut_tables_are_untouched():

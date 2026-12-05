@@ -1,139 +1,85 @@
-WORKFLOWS
+RECIPES: DATA AND FILES
 
-Recipes by goal, each assuming a folder is loaded.
-
-
-A PUBLICATION OVERLAY FIGURE
-
-  1. Run the folder and check the trace count in the log.
-  2. DATA > TRACES: tick the traces for the figure. 'Lock colors to
-     all datasets' in STYLE > COLORS & COLORMAP holds the colors.
-  3. EXPORT > FIGURE: pick the journal preset for your column width.
-  4. EXPORT > EXPORT: 'Preview at export size (WYSIWYG)' shows the
-     figure at its printed size.
-  5. Up to about ten traces use STYLE > LEGEND, Location 'outside
-     right'; above that, STYLE > COLORBAR or 'Direct labels at
-     curves'.
-  6. STYLE > TITLE & AXIS LABELS: override the default labels for a
-     house form. Mathtext works: $\lambda$ (nm), Fe$^{2+}$.
-  7. Save the plot as PDF with 'Editable text' on; 'Also save' adds
-     PNG, and 'Grayscale copy' a mono version.
-  8. 'Export settings', under Progress, prints the configuration
-     into the log for the methods section.
+Six tasks, step by step. The other Recipes view covers analysis and
+figures.
 
 
-DEFRINGED COLUMNS FOR IGOR OR ANOTHER TOOL
+REDUCE A FOLDER
 
-  1. Tick df beside the plot to see the cleaned curves; the df
-     switch changes the plot only.
-  2. Read the fringe report in the log: the traces with a detected
-     fringe, the fitted n*t in micron, and the p-value.
-  3. Check one trace with 'Defringe compare (selected trace)' in
-     PLOT > 2D PLOT OPTIONS, then click a curve; the gray dashed
-     line behind it is the pre-defringe absorbance. Narrow the
-     half-width in FRINGE > FFT REMOVAL > Notch list when the notch
-     took out real structure, widen it when fringes survive.
-  4. EXPORT > DATA FILES: Defringed data is ticked by default, so a
-     Run writes the columns. For a folder already loaded, press
-     'Export...' in the left panel, or Ctrl+E, and Export in the
-     dialog.
-  5. Each trace's CSV then carries Absorbance_notch,
-     Background_notch and Sample_notch after the base columns. Each
-     trace follows its own notch list, the rest the global controls.
+  1. Set Input folder to the folder that holds the segment files.
+     SPARTA reads that one folder, not its subfolders.
+  2. Set Output folder to any folder you can write to.
+  3. Open the button under the Input box. In its Preview, green rows
+     parse and red rows are skipped.
+  4. Press Run, or Ctrl+Enter. Esc cancels a run.
+  5. Read the summary line: "Found N measurement group(s); M file(s)
+     skipped."
+  6. Look for colored dots in DATA > TRACES. Hover a dot for the
+     warning.
+  7. Press 'Open output' to open the folder the Run wrote.
 
 
-SMOOTHED COLUMNS
+FIX A FILE NAME THAT DID NOT PARSE
 
-  Tick Smoothed data in EXPORT > DATA FILES, then Run or open the
-  Export dialog. Each trace's CSV then carries Absorbance_smoothed,
-  and Absorbance_notch_smoothed while Defringed data is on. Tune the
-  filter first in DATA > SMOOTHING > 'Smoothing settings...'. Crop,
-  in the Export dialog, limits one export to a wavelength range.
-
-
-THICKNESS VERSUS PRESSURE
-
-  1. Tick df beside the plot. The detection supplies n*t.
-  2. Check the fringe report; the 'mark misses' triangles show the
-     traces without a detection.
-  3. PLOT > PLOT MODE: switch to Thickness (fringe n*t). Sample
-     points are filled circles, background points open squares;
-     the S / B boxes pick the channels.
-  4. For solved physical thickness, take the traces through the
-     fringe workbench: describe the stack, assign roles, Solve,
-     Record point. 'Results vs pressure...' in FRINGE > SESSION
-     plots the solved values.
+  1. Read the SKIP reason in Progress. Troubleshooting explains each
+     reason.
+  2. Open the button under the Input box and press 'Guess format'.
+  3. Check the count "matched N / M files" and the red rows.
+  4. If the guess is wrong, set the boxes and the chips under 'Teach
+     by example'. Naming system explains each field.
+  5. For one odd file, double-click its Preview row and type its
+     fields. 'Exclude selected' leaves it out instead.
+  6. Press 'Use this profile', then Run.
 
 
-COMPARING COMPRESSION AND DECOMPRESSION
+COMPARE TRACES
 
-  1. Set the branches. An explicit _C / _D tag in the filename
-     wins, and ten historical experiments are recognised. Otherwise
-     tick the D box per trace in DATA > TRACES.
-  2. 'Decompression list...' in DATA > TRACES reads a CSV or text
-     file of decompression values: a pressure_GPa column or plain
-     numbers, 'p' allowed as the decimal. Each value takes the
-     nearest loaded trace within 0.05.
-  3. Read the branches apart with 'Only C' and 'Only D'.
-  4. Overlay both. The Decompression traces controls in PLOT > 2D
-     PLOT OPTIONS draw the D branch dashed under 'Style D traces
-     apart', with its own width, opacity and markers.
-  5. STYLE > LEGEND: rename 'C' and 'D' in the two small boxes. The
-     rename is display only; the file names and the D list keep C
-     and D.
-  6. 'Export D list (CSV) by selection' writes the branch assignment
-     back out.
-  7. Tick C/D tag in file name in EXPORT > DATA FILES to put the
-     branch letter into every output file name. There is no second
-     copy and no subfolder.
+  1. Mark the decompression points: tick D in DATA > TRACES, or load
+     a file with 'Decompression list...'.
+  2. Press Only C or Only D to read one branch alone.
+  3. Style the D branch in PLOT > 2D PLOT OPTIONS, under
+     Decompression traces. It is dashed by default.
+  4. Type a wavelength in 'Absorbance readout at...' (PLOT > PLOT
+     MODE). It lists the absorbance of every shown trace there.
+  5. Pick 'Inspect one trace' to see the sample, background and dark
+     counts behind one absorbance curve.
+  6. For a second dataset, press Ctrl+T and Run it in the new session
+     tab. Ctrl+Tab switches tabs.
 
 
-A CUSTOM QUANTITY, PLOTTED AND EXPORTED
+EXPORT DATA
 
-  1. DATA > FORMULAS: press New..., name it and give it a unit. The
-     name labels the Y axis and the CSV column.
-  2. Write the expression over the loaded columns. A problems list
-     and a live min / max / NaN preview update as you type; Save
-     stays disabled until the formula is clean.
-  3. Tick df when the formula uses Sf, Bf or Af, and 'Show
-     smoothed' when it uses As. A missing column is reported and
-     leaves a gap.
-  4. Save, then click the dot beside the row. The formula becomes
-     the Y axis ('formula: <name>').
-  5. 'Save formula CSVs...' writes one two-column file per trace:
-     wavelength plus the formula, with the expression in the header
-     comments. Ticking Formula values in EXPORT > DATA FILES adds
-     the formula as one column of each trace's CSV instead, on every
-     Run and every export.
+  1. In EXPORT > DATA FILES, tick the columns each CSV carries.
+  2. A Run writes those columns. For traces already loaded, press
+     Ctrl+E, or 'Export...' in the left panel.
+  3. In the dialog, set Destination. Tick Crop and type two
+     wavelengths to keep one range.
+  4. Press Export. SPARTA writes one CSV per loaded trace and one
+     _export.provenance.json.
+  5. For the selected trace alone, press Ctrl+D. In the data table,
+     press 'Copy all (TSV)' or 'Open in Excel'.
 
 
-LIVE ACQUISITION AT THE BEAMLINE
+RELOAD A PREVIOUS RUN
 
-  1. Run once as soon as there are a few measurements.
-  2. PLOT > PLOT MODE: turn on Auto rescan, at roughly your
-     measurement cadence.
-  3. The status line under the plot reads 'auto-rescan: N s' while
-     the timer is armed; a tick that finds new files re-reduces the
-     folder.
-
-
-COMPARING TWO DATASETS SIDE BY SIDE
-
-  1. Press Ctrl+T for a new session tab, with its own data, folders,
-     settings and undo history.
-  2. Load or Run the second dataset there. The tab names itself
-     after the folder, and a double-click renames it.
-  3. Ctrl+Tab cycles. Style one tab, save it as a preset in
-     EXPORT > PRESETS & PROJECTS, and load it in the other.
+  1. Press 'Load previous run...' in the left panel.
+  2. Pick the output subfolder a Run wrote, the folder of
+     *_absorbance.csv files.
+  3. SPARTA plots the curves. It recomputes nothing and writes
+     nothing.
+  4. Smoothing and df still apply, because the CSV keeps the raw
+     counts.
+  5. A blank session tab also lists recent runs for one-click
+     reopening.
 
 
-COMING BACK TO A SESSION LATER
+SAVE AND REUSE A PRESET
 
-  The curves alone: 'Load previous run...' on the left panel,
-    pointed at the output subfolder a Run wrote.
-
-  The styling: EXPORT > PRESETS & PROJECTS, pick the preset and
-    Load. A preset carries the plot controls only.
-
-  Everything: 'Open project...', which is every setting plus the
-    input and output folders, in one .json.
+  1. Style the plot.
+  2. In EXPORT > PRESETS & PROJECTS, press 'Save as...' and type a
+     name.
+  3. Later, pick the preset in the list and press Load.
+  4. A preset stores the plot controls only. Data, folders and the
+     DATA FILES ticks stay as they are.
+  5. To keep the folders too, press 'Save project...'. 'Open
+     project...' restores everything from that .json file.

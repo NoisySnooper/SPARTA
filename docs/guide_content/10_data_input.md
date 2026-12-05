@@ -1,150 +1,91 @@
-DATA INPUT
+LEFT PANEL AND WINDOW
 
-The left panel is where data enters SPARTA.
+This view covers everything outside the six right-panel tabs: the
+left panel, the top bar and the plot area.
 
 
 LEFT PANEL > FOLDERS
 
-  Input folder: the folder of raw spectrometer segment files. Press
-    Browse, paste a path and press Enter, or drag a folder or a file
-    from Explorer onto the window (Windows). Enter also rescans. The
-    arrow beside Browse, and a right-click in the box, list the last
-    5 input folders and 'Open in Explorer'.
+  Control                What it does
+  Input folder           the folder of segment files; Enter rescans it
+  Output folder          where a Run writes
+  Run                    reduce the input folder (Ctrl+Enter)
+  Export...              open the Export dialog (Ctrl+E)
+  Open output            open the folder the last Run wrote
+  Load previous run...   plot the CSVs of a finished Run
 
-  Output folder: any folder you can write to. A Run creates
-
-      <output>/<input folder name>_absorbance/
-
-    or, when that subfolder exists and holds files,
-
-      <output>/<input folder name>_absorbance_YYYYMMDD_HHMM/
-
-  Run: for each measurement group SPARTA joins the grating segments
-    in ascending segment order, sorts by wavelength, and computes
-
-      A = -log10[(Sample - Dark) / (Background - Dark)]
-
-  Export..., between Run and Open output, opens the Export dialog:
-    it writes the CSV of every loaded trace into a folder you pick,
-    with the same columns a Run writes. Ctrl+E opens the same dialog.
-
-  Open output opens the destination subfolder.
-
-
-WHAT A RUN WRITES
-
-  A Run writes one CSV per measurement group. The ticks in Export
-    tab > Data files pick the columns that CSV carries. Defringed
-    data is ticked by default; the other three ticks start off. One
-    summary line closes the run.
-
-  {DAC}_{SAMPLE}_{VALUE}[_C|_D]_absorbance.csv holds the base
-    columns Wavelength_nm, Wavenumber_cm-1, Absorbance, Dark,
-    Background and Sample. Blank cells are NaN, and the value token
-    uses 'p' for the decimal (26p0).
-
-  A ticked row appends its columns after the base set, in order:
-
-      Defringed data   Absorbance_notch, Background_notch, Sample_notch
-      Smoothed data    Absorbance_smoothed
-      Formula values   one column named by the formula key
-
-    Smoothed data also appends Absorbance_notch_smoothed while
-    Defringed data is ticked. The formula column takes the key of the
-    active formula in Data tab > Formulas, with its unit in brackets
-    when one is set.
-
-  Absorbance_notch is always filled: absorbance recomputed from the
-    cleaned channels, and equal to Absorbance where nothing was
-    removed. Background_notch and Sample_notch stay blank for a
-    channel with no detected fringe. Each trace cleans at its own
-    notch list from Fringe tab > FFT removal, or at the panel's
-    global controls. The df switch changes the plot only.
-
-  C/D tag in file name puts _C or _D in every file name, after the D
-    toggles and the D list. Off, a name carries the letter only when
-    the raw file name did. There is no separate copy and no
-    subfolder, so Load previous run sees one file per point.
-
-  _reduction.provenance.json records the version, the two folders,
-    the absorbance definition, the Series variable, the defringe
-    state, the columns written and every curve.
-
-
-HOW MEASUREMENTS ARE GROUPED
-
-  SPARTA groups files by (DAC, sample, value, branch). Inside a
-    group each channel (dark / background / sample) can have several
-    replicates, and each replicate several grating segments.
-
-  The group anchors on the sample channel, else background, else
-    dark, at the highest replicate index. Other channels pair by
-    replicate, else by their own latest.
-
-  Only the segments the channels share are joined; a group whose
-    channels share none is skipped.
-
-  Channels on different wavelength grids are interpolated onto the
-    anchor's grid, and points outside a channel's own range become
-    NaN.
-
-  raw/.csv twins are counted once.
-
-  Absorbance takes all three channels. Otherwise the channels
-    present load as raw counts, the absorbance column is all-NaN,
-    and the trace label carries a tag ([S only], [S+B]).
+  The arrow beside Browse lists the last 5 folders and 'Open in
+    Explorer'. On Windows, a folder dragged onto the window becomes
+    the input folder.
+  A Run writes to <output>/<input folder>_absorbance/. If that
+    folder holds files, SPARTA adds a timestamp: _YYYYMMDD_HHMM.
 
 
 LEFT PANEL > NAME FORMAT
 
-  The button under the Input box names the profile in force, and
-    opens teach-by-example, Guess format, the whole-folder preview
-    and the per-file fixes. The Naming system view holds the deep
-    dive.
+  The button under the Input box names the profile in force and opens
+    its editor. See the Naming system view.
 
 
 LEFT PANEL > RESCAN
 
-  Rescan, beside 'Load previous run', compares the input folder
-    against the file list captured at the last Run; new files
-    re-reduce the whole folder. F5 does the same from anywhere.
-
-  The Auto rescan pill in Plot tab > Plot mode repeats that
-    unattended, from 5 to 3600 s, default 30, after the first Run.
-
-
-LOAD PREVIOUS RUN (VIEWER MODE)
-
-  'Load previous run...' asks for a folder of *_absorbance.csv
-    files, the output subfolder a Run wrote, and re-imports them as
-    traces straight off disk. A blank session tab lists recent
-    runs.
-
-  The importer ignores files ending in _absorbance_notch.csv, which
-    earlier versions wrote beside the absorbance CSV, and passes over
-    every other file silently. Extra columns in an imported CSV are
-    ignored by name. Smoothing and defringe still apply live on
-    imported data.
-
-  Run falls back to viewer mode when the folder holds SPARTA's own
-    *_absorbance.csv output and the raw segments sit elsewhere. It
-    logs "Viewer mode: nothing written."
+  Rescan, or F5, compares the folder with the file list of the last
+    Run. New files re-reduce the whole folder. The Auto rescan pill
+    in PLOT > PLOT MODE repeats this on a timer.
 
 
 LEFT PANEL > PROGRESS AND GUIDE / NOTES
 
-  Progress logs every run, rescan and action, with the reason for
-    every skipped file. 'Copy log' copies the whole log, and 'Export
-    settings' prints the current plot configuration into the log.
+  Progress logs every run and action, with the reason for every
+    skipped file. 'Copy log' copies it. 'Export settings' prints the
+    plot settings into the log.
+  Guide / notes is this box. The dropdown picks a guide view or 'My
+    notes', a scratchpad kept between launches. The gear sets this
+    box's font and size.
 
-  Guide / notes is this box: the View dropdown switches between the
-    guide views and 'My notes', a scratchpad saved between launches.
-    The gear beside it holds this box's font and size.
+
+TOP BAR > THEME
+
+  High Contrast is the most legible theme. Colorblind Safe and
+    Colorblind Safe Dark use the Okabe-Ito palette.
 
 
 TOP BAR > SETTINGS
 
-  Performance mode, in the Settings panel behind the gear, resizes
-    the panes once on a divider drag, for a slower machine.
-    'Performance mode (faster 3D)' in Plot tab > 3D plot options is
-    a different control.
+  Control            What it does                    Default
+  Font               typeface of the interface       Jost
+  Text size          interface text size, 3 to 15    auto
+  Helper tips        hover tips on or off            on
+  Performance mode   resize panes once, on release   off
+  Tutorial           start the guided tour           -
+  About              version, license, credits       -
+
+  The gear beside Theme opens this panel. Esc or a click outside
+    closes it. OpenDyslexic is the dyslexia-friendly font.
+  NUKE, on the top bar, clears every session tab to one blank tab.
+    It asks first. Files on disk and saved presets stay.
+
+
+PLOT AREA > SESSION TABS
+
+  Each tab is an independent session: data, folders, settings and
+    undo history. '+' or Ctrl+T opens a tab, Ctrl+W closes it, and
+    Ctrl+Tab cycles. Double-click a tab to rename it.
+
+
+PLOT AREA > DATA TABLE
+
+  The Data table button, or Ctrl+D, opens a table of the selected
+    trace under the plot. 'Copy all (TSV)' copies it for Excel.
+    'Open in Excel' saves the six base columns as a CSV and opens it.
+
+
+Right panel controls
+
+  'Find a setting' opens the section that holds a control. Collapse
+    all folds every section. Reset all returns every plot control to
+    its default and keeps the data.
+  The Quick Access strip above the tabs holds copies of common
+    controls. By default it shows the Stacked & 3D mode, sm, df,
+    line width, colormap, theme background and both axis units. Its
+    gear picks what it carries.
