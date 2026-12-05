@@ -537,7 +537,7 @@ def test_3d_shape_mode_surface_detail_the_stl_gate_and_the_colormap_arrows(a):
     import colormaps
     import export3d
 
-    assert app.WF_MODES == ["off", "2D stacked", "3D ridge", "3D shape"]
+    assert app.WF_MODES[:4] == ["off", "2D stacked", "3D ridge", "3D shape"]
     assert app.WF_3D == ("3D ridge", "3D shape")
     for mode, is3 in (("off", False), ("2D stacked", False),
                       ("3D ridge", True), ("3D shape", True)):

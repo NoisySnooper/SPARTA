@@ -192,7 +192,8 @@ def test_reorder_honors_saved_order_and_unknown_keys(a):
         order = [r["key"] for r in a._sec_order_now("Data")]
         # saved keys lead in saved order; the key the saved list never
         # met (Smoothing) keeps a slot after them instead of vanishing
-        assert order == ["Formulas", "Traces", "Smoothing"], order
+        assert order == ["Formulas", "Traces", "Smoothing",
+                         "Compare & quality"], order
     finally:
         a.settings["section_order"] = keep
         a._reorder_sections()

@@ -51,7 +51,7 @@ def test_step_combo_steps_wraps_and_skips_dividers(a):
     a._step_combo(wfcb, 1)
     a.wf_mode.set("off")
     a._step_combo(wfcb, -1)
-    assert a.wf_mode.get() == "3D shape", "the list wraps"
+    assert a.wf_mode.get() == wfcb.cget("values")[-1], "the list wraps"
     a.wf_mode.set("off")
     quiesce(a)
 

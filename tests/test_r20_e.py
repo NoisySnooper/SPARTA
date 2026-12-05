@@ -169,7 +169,9 @@ def test_the_dialog_opens_from_all_three_places(a):
                         for w in _walk(win)
                         if w.winfo_class() == "TCheckbutton"] == [
                     app.EXPORT_ROW_LABELS[k]
-                    for k in app.EXPORT_ROW_ORDER] + ["Crop"]
+                    for k in app.EXPORT_ROW_ORDER] + ["Crop"] + [
+                    app.ANALYSIS_LABELS[k]
+                    for k in app.ANALYSIS_COLUMN_ORDER]
                 # the SAME variables, so a tick here is a tick there
                 a.export_products["smoothed"].set(True)
                 assert "selected" in a._export_checks["smoothed"].state()

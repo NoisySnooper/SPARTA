@@ -1315,7 +1315,8 @@ def test_right_notebook_order_active_tab_by_name_and_the_strip_refits(a):
     for rec in a._collapsibles:
         per.setdefault(a._section_cat.get(rec["key"]), []).append(rec["key"])
     assert per["Fringe"][0] == "Stack", per["Fringe"]
-    assert per["Data"] == ["Smoothing", "Traces", "Formulas"], per["Data"]
+    assert per["Data"] == ["Smoothing", "Compare & quality", "Traces",
+                           "Formulas"], per["Data"]
 
     # _restore_tab runs on a root.after(80) the suite may never have flushed
     was_tab = a.settings.get("active_tab")

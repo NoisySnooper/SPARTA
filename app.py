@@ -56,6 +56,7 @@ import fringe_panel
 import export3d
 import ui_prefs
 import plotfast
+import specops
 
 try:
     import sv_ttk            # modern Win11-style theme + dark mode (optional)
@@ -193,6 +194,53 @@ EXPORT_PRODUCT_DEFAULTS = {"defringed": True, "smoothed": False,
 EXPORT_COLUMN_ORDER = ("defringed", "smoothed", "formula")
 NOTCH_COLUMNS = ("Absorbance_notch", "Background_notch", "Sample_notch")
 SMOOTH_COLUMNS = ("Absorbance_smoothed", "Absorbance_notch_smoothed")
+# v1.5.1 analysis columns. They belong to one export, like Crop: the
+# Export dialog offers them, a Run never writes them, and they are never
+# remembered. The two reference columns are offered only while DATA >
+# COMPARE & QUALITY has a reference picked.
+ANALYSIS_COLUMN_ORDER = ("ref_diff", "ref_ratio", "valid", "repeats")
+REF_COLUMNS = ("Absorbance_minus_ref", "Absorbance_over_ref")
+VALID_COLUMN = "Valid"
+REPEAT_COLUMNS = ("Absorbance_mean", "Absorbance_sd", "N_repeats")
+ANALYSIS_LABELS = {"ref_diff": "Difference from reference",
+                   "ref_ratio": "Ratio to reference",
+                   "valid": "Validity flag",
+                   "repeats": "Repeat statistics"}
+ANALYSIS_TIPS = {
+    "ref_diff":
+        "Adds Absorbance_minus_ref: each trace's Absorbance minus the "
+        "reference picked in DATA > COMPARE & QUALITY, on the trace's own "
+        "wavelengths. The column header names the reference.",
+    "ref_ratio":
+        "Adds Absorbance_over_ref: each trace's Absorbance divided by the "
+        "reference's. Blank where the reference is near zero. The column "
+        "header names the reference.",
+    "valid":
+        "Adds Valid: 1 where the absorbance can be trusted, 0 where the "
+        "reference light is weak, the sample sits at the dark noise floor, "
+        "the absorbance is saturated, or the value is missing. The column "
+        "header states the three thresholds.",
+    "repeats":
+        "Adds Absorbance_mean, Absorbance_sd and N_repeats over the "
+        "retakes of each point (_2, _3 files). A trace with one take gets "
+        "its own values, a blank SD and N = 1."}
+# Validity mask thresholds (specops.validity_mask): reference light below
+# 1% of its maximum, sample within 3 dark-noise sigma of the dark, and
+# absorbance at or above 4 (the engine's saturation warning).
+MASK_REF_FRAC = 0.01
+MASK_N_SIGMA = 3.0
+MASK_SAT_CEILING = 4.0
+# Shading of the unreliable regions: one neutral gray that reads on the
+# white page and on both dark pages, told apart per reason by hatching.
+MASK_FACE = (0.55, 0.55, 0.55, 0.22)
+MASK_EDGE = (0.55, 0.55, 0.55, 0.55)
+MASK_HATCH = {1: "", 2: "//", 3: "\\\\", 4: "xx"}
+SPREAD_ALPHA = 0.2            # repeat-spread band opacity
+REF_NONE = "None"             # the Compare-to value that means no reference
+REF_KINDS = ("difference", "ratio")
+CMP_SECTION = "Compare & quality"
+HEATMAP_MODE = "Heat map"
+HEATMAP_NX_MAX = 1200         # heat-map columns: canvas width, at most this
 # The five rows of EXPORT > DATA FILES, top to bottom. The section and the
 # Export dialog build from the same three maps and bind to the same
 # variables, so the two surfaces cannot drift apart.
@@ -273,7 +321,7 @@ APP_TITLE = BRAND["name"]          # window title; org details in About
 # keys pick them. "3D shape" draws the same continuous surface the 3D Printing
 # export prints, live and orbitable; WF_3D is what every 3D branch asks, so
 # a new 3D mode cannot be missed by one of them.
-WF_MODES = ["off", "2D stacked", "3D ridge", "3D shape"]
+WF_MODES = ["off", "2D stacked", "3D ridge", "3D shape", "Heat map"]
 WF_3D = ("3D ridge", "3D shape")
 # Pressure-axis interpolation for the 3D shape surface, canonical value ->
 # label (rule 29: the var keeps the short code export3d and the provenance
@@ -439,546 +487,8 @@ INFO_TEXT = (
 )
 )
 
-QUICK_START = (
-    (
-    "QUICK START\n"
-    "\n"
-    "1. Select the Input folder of raw segment files\n"
-    "   (vis_..._001..004). For another filename scheme, click 'Name\n"
-    "   format' under the folder box and teach it from one example\n"
-    "   file.\n"
-    "2. Select an Output folder and click Run. SPARTA joins the\n"
-    "   grating segments of each measurement, computes absorbance, and\n"
-    "   writes one CSV per measurement to\n"
-    "   <output>/<inputname>_absorbance/. The ticks in Export tab >\n"
-    "   Data files pick the columns that CSV carries.\n"
-    "3. Every trace plots at once, and the right panel formats it. It\n"
-    "   holds six tabs: Plot, Axes, Style, Data, Fringe and Export.\n"
-    "   Each tab is a stack of sections. 'Find a setting' at the top\n"
-    "   opens the section that holds a control. Click a curve to\n"
-    "   select it, and right-click it for quick actions.\n"
-    "4. For a publication figure, select a Journal preset (Nature,\n"
-    "   Science, RSI, APS or Elsevier) in EXPORT > FIGURE. It sets the\n"
-    "   column width and the house style: font, sizes, line weight,\n"
-    "   spines and DPI. 'Preview at export size (WYSIWYG)' shows the\n"
-    "   printed proportions and text size on screen.\n"
-    "5. Save the plot from EXPORT > EXPORT as PDF or SVG (vector), or\n"
-    "   as PNG at the chosen DPI. 'Export\u2026' in the left panel,\n"
-    "   Ctrl+E, and 'Export data\u2026' in Export tab > Data files all\n"
-    "   open the Export dialog: the same columns into any folder,\n"
-    "   plus a wavelength crop for that export alone.\n"
-    "\n"
-    "Rescan, or F5, re-runs the folder when new files appeared.\n"
-    "  'Load previous run' reopens a finished output folder instead.\n"
-    "Hover any control for a tip. F1 lists the keyboard shortcuts.\n"
-    "  The View dropdown above this box opens the panel guide, which\n"
-    "  covers every section and every control."
-)
-)
-
-PANEL_GUIDE = (
-    "PANEL GUIDE\n"
-    "\n"
-    "The right panel holds six tabs: Plot, Axes, Style, Data, Fringe\n"
-    "  and Export, each a stack of sections that fold shut. Every\n"
-    "  heading below names its home, tab first: 'PLOT > PLOT MODE' is\n"
-    "  the Plot mode section of the Plot tab. LEFT PANEL, TOP BAR and\n"
-    "  PLOT AREA sit outside the right panel.\n"
-    "  Three things carry the name data: the DATA TAB is the fourth\n"
-    "  tab, the DATA TABLE is the drawer under the plot, a SESSION TAB\n"
-    "  is one of the tabs above the plot.\n"
-    "  'Find a setting' opens the section that holds a control and\n"
-    "  folds the rest away; Collapse all and Reset all sit under it.\n"
-    "  Each section remembers whether it was left open, and under\n"
-    "  Collapse all a section header drags to reorder its tab. 'Reset\n"
-    "  section order' undoes the dragging.\n"
-    "  Quick Access, the strip above the tabs, holds second copies of\n"
-    "  frequently used controls; its gear opens a two-column\n"
-    "  checklist. CONTROLS are settings: Stacked & 3D mode, colormap,\n"
-    "  axes, the series variable, legend, colorbar, grid and more.\n"
-    "  ESSENTIAL FUNCTIONS are one-press actions: Run, Rescan, Open\n"
-    "  output, Load previous run, Data table, Save plot, Copy figure,\n"
-    "  Export STL, Thickness table, Smoothing settings, Absorbance\n"
-    "  readout, Decompression list. A fresh install pins none, and\n"
-    "  'Reset to default' restores the classic strip.\n"
-    "\n"
-    "PLOT AREA > SESSION TABS\n"
-    "  Each tab is an independent session with its own data, folders,\n"
-    "    settings and undo history. '+' opens a blank tab,\n"
-    "    double-click renames, the x or a middle-click closes. A Run\n"
-    "    or a load names the tab after the folder. NUKE clears every\n"
-    "    tab to one.\n"
-    "\n"
-    "PLOT AREA > DATA TABLE\n"
-    "  The Data table button (bottom right, or Ctrl+D) opens a\n"
-    "    spreadsheet of the selected trace: wavelength, wavenumber,\n"
-    "    absorbance, the raw dark, background and sample counts, and\n"
-    "    the defringed and smoothed columns when those toggles are on.\n"
-    "    Drag its top edge to resize. 'Copy all (TSV)' pastes into\n"
-    "    Excel; 'Open in Excel' saves a CSV and opens it.\n"
-    "  The status line on the same bar reads the active tab, the plot\n"
-    "    mode, the preset, how many traces are shown, and\n"
-    "    'auto-rescan: N s' while the poll timer is armed.\n"
-    "\n"
-    "LEFT PANEL > FOLDERS\n"
-    "  Input folder, Output folder, then the button row: Run, then\n"
-    "    'Export…' and 'Open output'. 'Export…' opens the Export\n"
-    "    dialog described under EXPORT > DATA FILES, and Ctrl+E opens\n"
-    "    the same one. 'Open output' opens the last Run's subfolder.\n"
-    "  Both cards fold shut by their title. The arrow beside each\n"
-    "    Browse button drops down the last 5 folders plus\n"
-    "    'Open in Explorer'; a right-click in the box does the same.\n"
-    "    On Windows a folder dragged from Explorer becomes the input\n"
-    "    folder and SPARTA rescans at once, and a dropped file\n"
-    "    contributes its folder. 'Load previous run' reopens a\n"
-    "    finished output folder and plots its CSVs; recent runs are\n"
-    "    also listed on a blank tab.\n"
-    "\n"
-    "LEFT PANEL > RESCAN\n"
-    "  Rescan, beside 'Load previous run', re-runs the folder when\n"
-    "    files appeared since the last Run; F5 does the same. Enter in\n"
-    "    the input-folder box rescans and files that folder in the\n"
-    "    recent list. The unattended version is the Auto rescan pill\n"
-    "    in PLOT > PLOT MODE.\n"
-    "\n"
-    "LEFT PANEL > NAME FORMAT\n"
-    "  How filenames are read. The built-in profile reads\n"
-    "    vis_{DAC}_{Sample}[_{Pressure}][_bg|_s][_C|_D][_2|_3][.{seq}].\n"
-    "  For another scheme, open 'Name format', pick an example\n"
-    "    filename, and label each piece: DAC, sample, value, role and\n"
-    "    the rest. It also takes the segment numbering (digits or\n"
-    "    letters, any separator, strict or assumed-1 when absent) and\n"
-    "    a default DAC and sample. 'Guess format' proposes all of it\n"
-    "    from the folder. The folder previews live, green = parsed and\n"
-    "    red = skipped. Save it as a named profile and Run uses it.\n"
-    "  The value column and its labels follow the Series variable\n"
-    "    (PLOT > PLOT MODE); only the labels change.\n"
-    "  Double-click a file in the preview to correct its fields or\n"
-    "    exclude it. SPARTA remembers the corrections per folder.\n"
-    "\n"
-    "LEFT PANEL > PROGRESS AND GUIDE / NOTES\n"
-    "  Progress logs every run, rescan and action. 'Copy log' takes\n"
-    "    the lot; 'Export settings' prints the current plot\n"
-    "    configuration for a methods section.\n"
-    "  Guide / notes is this box. It opens on 'My notes', a\n"
-    "    scratchpad saved between launches, and the View dropdown\n"
-    "    reaches the quick start, the absorbance reference, this\n"
-    "    guide and the shortcut list. The box remembers the last view\n"
-    "    picked. The gear beside it sets this box's own font and\n"
-    "    size. Both cards fold shut by their title.\n"
-    "\n"
-    "TOP BAR > THEME\n"
-    "  The six above the divider are the working themes: Standard\n"
-    "    Light, Kinda Dark, Black Hole, High Contrast, Colorblind Safe\n"
-    "    and Colorblind Safe Dark. The two Colorblind Safe themes use\n"
-    "    the Okabe-Ito palette, one on a white ground and one on a\n"
-    "    dark ground. Everything below the line changes colors only,\n"
-    "    and the plot stays neutral until 'Tint plot with theme' is on\n"
-    "    (STYLE > COLORS & COLORMAP).\n"
-    "\n"
-    "TOP BAR > SETTINGS\n"
-    "  The gear beside Theme opens the Settings panel; Esc, or a click\n"
-    "    outside, shuts it. Every setting applies live and holds\n"
-    "    between launches.\n"
-    "  Font sets the typeface of every button, label and control, from\n"
-    "    the faces this computer has: Jost is the standard face,\n"
-    "    OpenDyslexic the dyslexia-friendly one. Text size sets their\n"
-    "    size (3-15), and 'auto' takes it from the screen and the\n"
-    "    Windows display scale. Helper tips is the master switch for\n"
-    "    the hover tips. Performance mode suits a slower machine: the\n"
-    "    pane dividers become a thin guide line, and the panes resize\n"
-    "    once, when you let go. Tutorial starts the guided tour. About\n"
-    "    names the build, the license and the people behind it.\n"
-    "\n"
-    "PLOT > PLOT MODE\n"
-    "  Series variable: what the number in each file name means.\n"
-    "    Select a preset (Pressure GPa, Temperature K, Dose Gy, Time\n"
-    "    min) or Custom\u2026 and type a name and unit. The colorbar,\n"
-    "    legend, 3D depth axis and readout table follow; values, CSVs\n"
-    "    and file names do not change. The star saves a custom pair\n"
-    "    into the list, and a click on the lit star removes it.\n"
-    "  Auto rescan + every N s: one GLOBAL timer, every N seconds\n"
-    "    (5-3600, default 30), remembered between launches. It waits\n"
-    "    for the first Run, fires while SPARTA sits idle, and re-runs\n"
-    "    the folder when new files appeared. The status line reads\n"
-    "    'auto-rescan: N s' while it is armed. Rescan and F5 still\n"
-    "    work by hand.\n"
-    "  Overlay all traces: every shown trace on one set of axes.\n"
-    "  Inspect one trace: one run, Sample/Background/Dark counts on\n"
-    "    the left axis and Absorbance on the right; Channels S/B/D/Abs\n"
-    "    picks the curves.\n"
-    "  Thickness (fringe n*t): one point per trace, n*t against the\n"
-    "    Series variable, read out of the raw counts by the defringe\n"
-    "    detector. Sample draws in filled circles, background in open\n"
-    "    squares, the D branch in the Decompression traces style, and\n"
-    "    an open triangle marks a detector miss. The Thickness row\n"
-    "    picks the channels (S / B), whether misses are marked and\n"
-    "    whether the points are joined. 'Thickness table\u2026' lists n*t\n"
-    "    and its p-value per trace.\n"
-    "  Absorbance readout at\u2026 lists the absorbance at one wavelength\n"
-    "    for every shown trace; 'on click' reads the same from a click\n"
-    "    on a 2D plot.\n"
-    "  What overlay mode plots is the Y axis row in AXES > AXIS.\n"
-    "\n"
-    "PLOT > STACKED & 3D\n"
-    "  Mode: off = shared baseline; 2D stacked shifts each trace up by\n"
-    "    Offset/step; 3D ridge draws x=wavelength, depth=series value,\n"
-    "    height=absorbance; 3D shape joins the ridges into one\n"
-    "    continuous surface, as finely as Graphics in PLOT > 3D PLOT\n"
-    "    OPTIONS says. Keys 1 / 2 / 3 / 4. 'Auto' beside the step\n"
-    "    spreads the shown ridges evenly.\n"
-    "  'Auto separation (2D stacked)' sets the 2D stacked gap from the\n"
-    "    shown traces, keeps every pair of curves apart, and prints\n"
-    "    the gap it used beside the box. Clear the box for your own\n"
-    "    Offset/step.\n"
-    "\n"
-    "PLOT > 2D PLOT OPTIONS\n"
-    "  Line style and Curve line width. Defringe compare draws the\n"
-    "    selected trace's pre-defringe absorbance behind it in gray.\n"
-    "  Decompression traces: the D branch's own look, under the master\n"
-    "    switch 'Style D traces apart'. Line style takes the four\n"
-    "    patterns, 'custom' (the Pattern box, a dash sequence in\n"
-    "    points such as '6, 3') and 'bicolor'. Width blank = the Curve\n"
-    "    line width above; opacity is 0-1. Marker and size put a point\n"
-    "    marker on every D trace, thinned to about 24 along a\n"
-    "    spectrum. 'bicolor' dashes a second color over the trace's\n"
-    "    own, half and half along the curve, at a stripe length the\n"
-    "    line width sets; its Second color row takes 'auto', a color\n"
-    "    name or a hex code, and on a filled 3D ridge it draws dashed.\n"
-    "    These controls reach overlay, 2D stacked, the 3D ridge edges\n"
-    "    (pattern and width only) and the Thickness plot. Legend keys\n"
-    "    are the real lines, and a bicolor trace gets a hatched\n"
-    "    two-color swatch.\n"
-    "  Inset zoom magnifies an X range in a corner panel, with the\n"
-    "    region outlined on the main plot.\n"
-    "  Aspect ratio is the shape of the plot box: Auto (fill), 1:1,\n"
-    "    4:3, 3:2, 16:9 or a custom W:H.\n"
-    "  View: a pan pad (hold to repeat) with Fit in the middle, Fit X\n"
-    "    and Fit Y for one axis, and Zoom +/- about the view center on\n"
-    "    X, Y or both. Arrows pan, +/- zoom and 0 fits, except while\n"
-    "    you type in a box. Drag-box zoom and wheel-at-the-cursor\n"
-    "    still work.\n"
-    "\n"
-    "PLOT > 3D PLOT OPTIONS\n"
-    "  Camera: Elevation, Azimuth and Zoom sliders, the presets Iso,\n"
-    "    Front, Side and Top, and Reset. Arrows orbit 3 degrees a\n"
-    "    step, +/- zoom, 0 resets, the wheel drives the camera.\n"
-    "  Box & panes: Box frame draws open front, 3 axes (the x / y / z\n"
-    "    tick axes facing you), closed, floor only, no top, none or\n"
-    "    custom, and 'custom' unlocks the per-edge checkboxes. Frame\n"
-    "    shade and Frame width style the edges; Panes sets the back\n"
-    "    walls (grid / white / theme / light gray / off) and their\n"
-    "    opacity.\n"
-    "  Ridges: 3D look (walls + traces / walls only / traces only /\n"
-    "    surface), color traces by colormap, fill opacity, 3D line\n"
-    "    width / color / opacity, Project (shadows on the back wall or\n"
-    "    the floor), log Z, clip Z spikes (99th pct) and even rank\n"
-    "    spacing.\n"
-    "  3D shape, the continuous sheet: Relief shading, Relief strength\n"
-    "    (0 to 1, default 0.6), Interpolation with its [?] box, Show\n"
-    "    mesh (every polygon edge, at the Graphics notch), Mark\n"
-    "    measured traces (each measured trace at its own series value,\n"
-    "    styled by the 3D line color, width and opacity, with 'auto'\n"
-    "    picking black or white per trace), Fill underside and Fill\n"
-    "    color.\n"
-    "    Graphics runs potato, low, medium (the default), high and\n"
-    "    best, from the fewest polygons up to every polygon in the\n"
-    "    grid; Performance mode holds it at low. The exported solid\n"
-    "    always uses the full grid. Smooth polygon edges antialiases\n"
-    "    each polygon on its own, which opens hairline seams between\n"
-    "    neighbours; off draws the sheet solid. Draft quality while\n"
-    "    rotating draws a coarser sheet during a drag.\n"
-    "  Layout & speed: Stretch X/Y/Z fan the box out while the data\n"
-    "    keeps its spacing, Label gaps are per axis, and 3D detail and\n"
-    "    its own performance mode are here too.\n"
-    "\n"
-    "AXES > AXIS\n"
-    "  One dropdown per axis. X axis: Wavelength / Wavenumber / Photon\n"
-    "    energy, the same data converted on the fly (wn = 1e7/nm,\n"
-    "    eV = 1239.84/nm). Y axis: absorbance, a raw counts channel,\n"
-    "    or 'formula: <name>' once a formula is picked (DATA >\n"
-    "    FORMULAS). Top axis mirrors a second unit across the top;\n"
-    "    Right axis mirrors the left Y, or % transmittance. Flip X /\n"
-    "    Flip Y reverse either axis. Label gap is the X and Y distance\n"
-    "    (points) from an axis to its label.\n"
-    "\n"
-    "AXES > LIMITS & SCALE\n"
-    "  X / Y / Z min and max; leave a pair blank to fit the data. A\n"
-    "    zoom on the plot (drag a box, the scroll wheel, or the\n"
-    "    toolbar) fills the boxes, so the zoom holds. 'Reset axes'\n"
-    "    clears them and refits on every redraw. Typing a limit and\n"
-    "    pressing Return does the same as 'Apply limits'.\n"
-    "  Scale: linear or log, X and Y. The Z row is 3D only.\n"
-    "\n"
-    "AXES > TICKS\n"
-    "  Major / minor tick spacing per axis in axis units; blank =\n"
-    "    auto, Z is 3D only. 'Auto' fills the boxes with the values in\n"
-    "    use. Return, or leaving a box, redraws.\n"
-    "  Marks (out / in / inout), minor ticks, ticks on all sides, tick\n"
-    "    length and width, and the tick-label font size.\n"
-    "  X format / Y format: fixed decimals (0.00 = two places) or\n"
-    "    scientific. Rotate X suits dense wavenumber ticks.\n"
-    "\n"
-    "AXES > FRAME & GRID\n"
-    "  Major grid / Minor grid: color, pattern, width and opacity,\n"
-    "    each styled on its own.\n"
-    "  Spines: Axis line (thickness in points), Axis color and Hide\n"
-    "    top/right spines style the box around the plot.\n"
-    "\n"
-    "STYLE > COLORS & COLORMAP\n"
-    "  Filter narrows the list. Colormap is the color scale across the\n"
-    "    traces, with a live swatch under it; the Crameri maps\n"
-    "    (batlow, roma, hawaii, lajolla) are perceptually uniform and\n"
-    "    color-blind safe. [ and ] cycle. 'Set as default' remembers\n"
-    "    the pick, and the star shows when the current map already is\n"
-    "    it. Reverse flips low<->high color.\n"
-    "  Shades: 'continuous' gives each trace the exact color of its\n"
-    "    value; 'discrete' cuts the map into Levels steps (2 to 24)\n"
-    "    and puts each trace on a step; 'auto' is discrete for eight\n"
-    "    traces or fewer, continuous above eight. The colorbar shows\n"
-    "    the same steps.\n"
-    "  Trace colors\u2026 lists the shown traces; click a swatch to set one\n"
-    "    by hand. A set color wins over the colormap in every 2D and\n"
-    "    3D view, and 'Clear all' returns every trace to the map.\n"
-    "  Lock colors to all datasets keeps a curve's color when others\n"
-    "    are toggled off. Tint plot with theme colors the plot page\n"
-    "    like the interface. Text color sets the tick numbers and axis\n"
-    "    labels.\n"
-    "\n"
-    "STYLE > FONTS\n"
-    "  The typeface for every text element in the figure, and Bold /\n"
-    "    Italic per element (title, axis labels, ticks, legend,\n"
-    "    colorbar; 2D and 3D). Italic takes a font that HAS an italic\n"
-    "    face: the default Jost draws upright, so select Arial or\n"
-    "    Segoe UI, and the journal presets set Arial. Mathtext works\n"
-    "    in any label box:\n"
-    "    $\\lambda$, Fe$^{2+}$...\n"
-    "  The per-item text sizes sit next to each item.\n"
-    "\n"
-    "STYLE > TITLE & AXIS LABELS\n"
-    "  Title and X / Y / Z label text, each with its own size box,\n"
-    "    then Title pos and pad, then Title X / Y in axes fractions:\n"
-    "    type both to pin a custom spot, blank one to follow Title pos\n"
-    "    again. X pos / Y pos slide the axis labels along their axes.\n"
-    "  Footnote stamps a small note at the page's bottom-left, such as\n"
-    "    a sample note or a run ID, and it exports with the figure.\n"
-    "\n"
-    "STYLE > LEGEND\n"
-    "  Show legend, Location ('outside right' keeps it off the data),\n"
-    "    up to 16 columns, font size, an optional title, and the key\n"
-    "    style (color box or line).\n"
-    "  Branch tags: the ' - C' / ' - D' suffix on the legend entries.\n"
-    "    Switch it off, or rename the two branches in the small C / D\n"
-    "    boxes. DISPLAY ONLY: the D list, the C/D tag in file name\n"
-    "    row and every file name keep C and D.\n"
-    "  X / Y show the position actually drawn, in axes fractions. Type\n"
-    "    both to pin a custom spot; blank one, or change Location, to\n"
-    "    follow automatically again. 'Auto-fit oversized legend'\n"
-    "    reflows an oversized legend to fit the page, adding columns\n"
-    "    first and then lowering the font size, and writes the values\n"
-    "    it used back into the panel.\n"
-    "  Direct labels at curves writes each trace's value at its curve\n"
-    "    end in place of a legend box, in 2D overlay, 2D stacked and\n"
-    "    3D ridge. Size sets the label text size; Color takes 'trace'\n"
-    "    or one fixed color; Distance is the gap from the curve end,\n"
-    "    in points; Bold thickens the text; Backing draws a box or a\n"
-    "    halo behind each label.\n"
-    "  Frame: border on/off, width, edge color, and separate\n"
-    "    background and border opacities. Shared with the colorbar.\n"
-    "\n"
-    "STYLE > COLORBAR\n"
-    "  A continuous scale across the Series variable, labeled with it\n"
-    "    ('Pressure (GPa)' by default; the Bar label box overrides\n"
-    "    it). Location puts it right / left (vertical) or top / bottom\n"
-    "    (flat). X / Y pin it in figure fractions. Label font, tick\n"
-    "    font, thickness and tick count follow.\n"
-    "  Tick both the legend and the colorbar and SPARTA moves the\n"
-    "    legend clear of the bar. The frame styling is shared with the\n"
-    "    legend and set there.\n"
-    "  'Auto: colorbar for many traces' is off by default. On, a\n"
-    "    continuous colormap with more than about 10 traces uses a\n"
-    "    colorbar; a categorical colormap always keeps a discrete\n"
-    "    legend.\n"
-    "\n"
-    "STYLE > REFERENCE LINES\n"
-    "  Vertical lines at given wavelengths (nm) and horizontal lines\n"
-    "    at given absorbances, comma-separated or space-separated.\n"
-    "    Each set has its own color, pattern, width and opacity. 'Auto\n"
-    "    every N' + Fill lays down a regular comb, and Clear empties\n"
-    "    the box. 2D plots only.\n"
-    "\n"
-    "DATA > SMOOTHING\n"
-    "  Show smoothed draws the Igor 5-step smoothed curve over the raw\n"
-    "    one, and Raw opacity, or 'No raw background', sets how much\n"
-    "    of the raw trace shows through. 'Smoothing settings' exposes\n"
-    "    the whole filter from the lab's Igor pipeline: cutoff,\n"
-    "    density, Hampel, split Savitzky-Golay and jump. The\n"
-    "    Savitzky-Golay windows are retuned for this spectrometer\n"
-    "    (101 / 51 points). Reset restores the defaults and clears the\n"
-    "    cache.\n"
-    "\n"
-    "DATA > TRACES\n"
-    "  One row per loaded point: the check shows it, the D box marks\n"
-    "    it decompression (styled apart; see PLOT > 2D PLOT OPTIONS).\n"
-    "    All / None and Only C / Only D set the whole list.\n"
-    "    'Decompression list\u2026' reads a .csv/.txt of decompression\n"
-    "    values, and the ? button spells out the format. 'Export D\n"
-    "    list (CSV) by selection' writes the ticked ones back out.\n"
-    "  The branch letter in the file names is the C/D tag in file\n"
-    "    name row in EXPORT > DATA FILES.\n"
-    "\n"
-    "DATA > FORMULAS\n"
-    "  Your own quantities, written as ordinary arithmetic over the\n"
-    "    loaded columns and shown as typeset formulas. S / B / D are\n"
-    "    the raw sample, background and dark counts, wl the\n"
-    "    wavelength, A the pipeline absorbance; all four stay raw\n"
-    "    whatever the df box does. Sf / Bf / Af are the defringed\n"
-    "    channels and the absorbance recomputed from them, and they\n"
-    "    take defringe on. As is the smoothed absorbance and takes\n"
-    "    Show smoothed on. t is that trace's own fringe thickness n*t\n"
-    "    in um, NaN wherever the detector missed. A formula that calls\n"
-    "    a missing column says so on the status line under the list.\n"
-    "  The dot beside a formula picks it: it plots that formula, the Y\n"
-    "    axis list gains 'formula: <name>' with its name and unit, and\n"
-    "    View / Edit, Delete and Save formula CSVs act on it. Pick\n"
-    "    'absorbance' in the Y axis list to go back.\n"
-    "  New / Edit opens the two-panel editor: name, unit, expression\n"
-    "    and an optional LaTeX override on the left, a Guide with\n"
-    "    worked examples on the right. On 'auto' the override derives\n"
-    "    the picture from the expression. Click any symbol under the\n"
-    "    Expression box to insert it. The problems list updates as you\n"
-    "    type, with a live min/max/NaN preview of the first shown\n"
-    "    trace, and Save stays off until the formula is clean.\n"
-    "    Absorbance, Transmittance, Absorption coefficient and A/t are\n"
-    "    built in and open read-only; Duplicate starts a new formula\n"
-    "    from one.\n"
-    "  SAFETY: SPARTA checks the text against a whitelist of the\n"
-    "    columns, the listed functions and the arithmetic operators\n"
-    "    BEFORE anything runs, and rejects everything else.\n"
-    "  'Save formula CSVs\u2026' writes the picked formula for every loaded\n"
-    "    trace as separate two-column files ({label}_{key}.csv:\n"
-    "    Wavelength_nm plus the formula, the expression in the header\n"
-    "    comments), under one provenance sidecar. The Formula values\n"
-    "    row in EXPORT > DATA FILES adds the same numbers as a column\n"
-    "    of each trace's own CSV instead.\n"
-    "\n"
-    "FRINGE > FFT REMOVAL\n"
-    "  The cleaning itself, one block per channel: a Low-pass cutoff\n"
-    "    in micron of n*t, Clear notches, and the notch list beside\n"
-    "    them. Click a peak on the chart to notch it, and click it\n"
-    "    again to let it back in.\n"
-    "  The df box above the plot cleans each trace at that trace's own\n"
-    "    list: its centres, its per-centre half-widths, its low-pass\n"
-    "    and its edge. The Defringed data row in EXPORT > DATA FILES\n"
-    "    follows the same lists and adds the notch columns to each\n"
-    "    trace's CSV, from a Run and from an Export. A\n"
-    "    trace this panel has yet to see cleans at the fringe the\n"
-    "    detector finds.\n"
-    "  The search gates sit in the Detection card on the Fringe panel:\n"
-    "    the wavelength window, the n*t band, Fisher p and the\n"
-    "    agreement tolerance. The switch that keeps the fringe report\n"
-    "    out of the log is there too.\n"
-    "\n"
-    "EXPORT > PRESETS & PROJECTS\n"
-    "  A preset saves the whole control state under a name: pick it\n"
-    "    and click Load. A project saves the same thing plus the input\n"
-    "    and output folders, as a .json. 'Save project...' and 'Open\n"
-    "    project...' handle it.\n"
-    "\n"
-    "EXPORT > FIGURE\n"
-    "  Journal preset sets a publisher's column width and house style\n"
-    "    in one pick: typeface, text sizes, line weight, thin spines,\n"
-    "    ticks-in and DPI. The presets marked 3D also style the 3D\n"
-    "    scene: minimal 3-axes frame, panes and grid off, a colorbar\n"
-    "    in place of a legend, standard camera.\n"
-    "    Nature 89/183 mm and Science 5.7/12.1/18.4 cm (sans-serif),\n"
-    "    RSI/AIP 3.37/6.69 in, APS 3.4/7.0 in (serif), Elsevier\n"
-    "    90/190 mm.\n"
-    "    'Clean style (no grid, thin spines)' is the font-agnostic\n"
-    "    tidy-up: it leaves the sizes and fonts alone. 'Set as\n"
-    "    default' applies the preset at every launch, and the star\n"
-    "    marks the one that is saved.\n"
-    "  W x H in / Apply: custom size. Transparent / Tight bbox / Pad /\n"
-    "    Face: export page options. (Typeface and the per-item text\n"
-    "    sizes are in STYLE > FONTS.)\n"
-    "\n"
-    "EXPORT > EXPORT\n"
-    "  'Preview at export size (WYSIWYG)' renders the on-screen figure\n"
-    "    at the exact export dimensions; off fills the window.\n"
-    "  DPI (72-600, default 300) is the raster resolution, and Copy\n"
-    "    figure puts the figure on the clipboard at the Figure size\n"
-    "    and that DPI (Ctrl+Shift+C).\n"
-    "  'Save plot...' writes PNG, PDF, SVG, EPS or TIFF, offering the\n"
-    "    format saved last first. 'Also save' adds every ticked extra\n"
-    "    format in one go. 'Editable text' embeds TrueType text in the\n"
-    "    vectors, which journals accept and Illustrator can edit.\n"
-    "    'Grayscale copy' also writes <name>_grayscale.png, to check\n"
-    "    that the curves separate in print. 'Open after' opens the\n"
-    "    file once it is written. The Name template ({tab} {mode} {wf}\n"
-    "    {preset} {cmap} {date}) suggests the file name. PNG, PDF and\n"
-    "    SVG carry version metadata.\n"
-    "  'Batch export (one per shown trace)...' solos each shown trace\n"
-    "    on the current styled figure and saves one file per trace, in\n"
-    "    the format beside the button (png/pdf/svg/tif).\n"
-    "  The data columns are in EXPORT > DATA FILES.\n"
-    "\n"
-    "EXPORT > DATA FILES\n"
-    "  One list of the columns each trace's CSV carries, headed\n"
-    "    'Include in each trace's CSV:'. A Run writes them, and 'Export\n"
-    "    data\u2026' writes them again into any folder.\n"
-    "  Absorbance data (always) is ticked and disabled. A Run always\n"
-    "    writes the base columns Wavelength_nm, Wavenumber_cm-1,\n"
-    "    Absorbance, Dark, Background and Sample, one file per point,\n"
-    "    {DAC}_{sample}_{value}[_C|_D]_absorbance.csv.\n"
-    "  Defringed data, on by default, appends Absorbance_notch,\n"
-    "    Background_notch and Sample_notch: FFT-notch cleaning at each\n"
-    "    trace's own notch list from FRINGE > FFT REMOVAL, or at the\n"
-    "    global controls. A channel with no detected fringe leaves its\n"
-    "    two channel columns blank. The df switch changes the plot\n"
-    "    only.\n"
-    "  Smoothed data, off, appends Absorbance_smoothed, and\n"
-    "    Absorbance_notch_smoothed as well while Defringed data is\n"
-    "    ticked, at the current DATA > SMOOTHING settings.\n"
-    "  Formula values, off, appends one column with the active formula\n"
-    "    from DATA > FORMULAS. With no formula active the column is\n"
-    "    skipped and the log says so.\n"
-    "  C/D tag in file name, off, puts _C or _D in every file name,\n"
-    "    after the D toggles and the D list. Off, a name carries the\n"
-    "    letter only when the raw file name did. There is no second\n"
-    "    copy and no subfolder.\n"
-    "  'Export data\u2026' opens the Export dialog, and so do the left\n"
-    "    panel's 'Export\u2026' button and Ctrl+E.\n"
-    "  The dialog holds the same five ticks, bound to these, a Crop\n"
-    "    row with a low and a high edge in nm, and a Destination\n"
-    "    folder with Browse. Crop keeps only the rows inside that\n"
-    "    wavelength range, in every column. It applies to that export\n"
-    "    alone, never to a Run, and it is not remembered.\n"
-    "  Export writes one CSV per loaded trace into the destination,\n"
-    "    under one sidecar, _export.provenance.json. Open folder opens\n"
-    "    the destination and Close leaves. The dialog's status line\n"
-    "    and the one under the section button both read the last\n"
-    "    write; the per-trace lines go to the log.\n"
-    "\n"
-    "EXPORT > 3D PRINTING\n"
-    "  The 3D surface as a solid: the data becomes the top face, walls\n"
-    "    drop to a flat base, and 'Export STL\u2026' writes a watertight\n"
-    "    binary STL any slicer accepts. SPARTA checks the mesh closed\n"
-    "    before it writes a byte, and a provenance sidecar records the\n"
-    "    recipe. The section is live whenever three or more traces are\n"
-    "    shown.\n"
-    "  Shape picks what the export makes. 'Surface cube' builds the\n"
-    "    solid above from three or more traces. 'Folder divider'\n"
-    "    builds a thin upright plate from one trace, its top edge that\n"
-    "    trace, standing on a wider foot.\n"
-    "  Size X/Y and Height Z set the print in mm, Base is the slab the\n"
-    "    cube stands on, and Z exaggeration lifts the relief. For the\n"
-    "    divider, Plate (mm) is the plate thickness, Foot (mm) the\n"
-    "    foot depth, Size X the plate width and Height Z its total\n"
-    "    height.\n"
-    "  The divider uses the trace selected on the plot. 'One file per\n"
-    "    trace' writes one divider for every shown trace into a folder\n"
-    "    you pick, and each passes the same closed-mesh check."
-)
+QUICK_START = guide_tour.QUICK_START
+PANEL_GUIDE = guide_tour.PANEL_GUIDE
 
 SHORTCUTS_TEXT = (
     "KEYBOARD SHORTCUTS\n"
@@ -1008,6 +518,7 @@ SHORTCUTS_TEXT = (
     "+ / -          Zoom (2D about center; 3D camera)\n"
     "0              Fit the 2D view / reset the 3D camera\n"
     "1 / 2 / 3 / 4  Stacked & 3D: off / 2D stacked / 3D ridge / 3D shape\n"
+    "5              Stacked & 3D: heat map (pressure by X, color = Y)\n"
     "[  /  ]        Previous / next colormap\n"
     "F1             This shortcuts list\n"
     "Esc            Close the dialog on top\n"
@@ -2024,6 +1535,7 @@ class App:
         b("<Key-2>", lambda e: self._hotkey_wf("2D stacked"))
         b("<Key-3>", lambda e: self._hotkey_wf("3D ridge"))
         b("<Key-4>", lambda e: self._hotkey_wf("3D shape"))
+        b("<Key-5>", lambda e: self._hotkey_wf(HEATMAP_MODE))
         b("<bracketleft>", lambda e: self._cycle_cmap(-1))
         b("<bracketright>", lambda e: self._cycle_cmap(1))
         b("<Control-Tab>", lambda e: self._cycle_tab(1))
@@ -2910,6 +2422,10 @@ class App:
             d.line([12, 17, 12, 21], fill=A, width=W)))
         sec("Smoothing", lambda d: d.arc([3, 6, 21, 20], 180, 360,
                                          fill=A, width=W))
+        sec(CMP_SECTION, lambda d: (
+            d.rectangle([3, 3, 9, 21], fill=A),
+            d.line([12, 18, 16, 10], fill=A, width=W),
+            d.line([16, 10, 21, 14], fill=A, width=W)))
         sec("Traces", lambda d: (
             d.line([3, 7, 8, 12], fill=A, width=W),
             d.line([8, 12, 14, 4], fill=A, width=W),
@@ -5105,6 +4621,8 @@ class App:
         "legend_on": "legend", "colorbar_on": "colorbar", "grid_on": "grid",
         "show_smooth": "show smoothed", "show_notch": "defringe",
         "active_qty": "active quantity",
+        "cmp_ref": "compare to", "cmp_kind": "compare as",
+        "mask_on": "shade unreliable", "spread_on": "repeat spread",
     }
 
     def _log_changes(self, a, b):
@@ -7439,7 +6957,7 @@ class App:
                      "Colors & colormap", "Fonts",
                      "Title & axis labels", "Legend", "Colorbar",
                      "Reference lines",
-                     "Smoothing", "Traces", "Formulas",
+                     "Smoothing", CMP_SECTION, "Traces", "Formulas",
                      "Stack", "Session", "Pressure point", "FFT removal",
                      "Refractive Index from Intensity", "Panels",
                      "Presets & projects",
@@ -9900,7 +9418,7 @@ class App:
                       "3D plot options"]),
             ("Axes", ["Axis", "Limits & scale", "Ticks", "Frame & grid"]),
             ("Style", ["Colors & colormap", "Fonts", "Title & axis labels", "Legend", "Colorbar", "Reference lines"]),
-            ("Data", ["Smoothing", "Traces", "Formulas"]),
+            ("Data", ["Smoothing", CMP_SECTION, "Traces", "Formulas"]),
             ("Fringe", ["Stack", "Session", "Pressure point",
                         "FFT removal",
                         "Refractive Index from Intensity", "Panels"]),
@@ -10804,7 +10322,8 @@ class App:
         Tooltip(wfcb, "off = shared baseline; 2D stacked = shift each "
                       "trace up; 3D ridge = 3D mountain-range view; "
                       "3D shape = the ridges joined into one continuous "
-                      "surface you can orbit. Keys 1 / 2 / 3 / 4.")
+                      "surface you can orbit; Heat map = pressure against "
+                      "X, colored by Y. Keys 1 / 2 / 3 / 4 / 5.")
         self.wf_mode.trace_add("write", lambda *a: self._redraw())
         sr = ttk.Frame(wf); sr.pack(fill="x", pady=PAD_ROW)
         self._lbl(sr, text="Offset/step", width=LBL_W).pack(side="left")
@@ -10884,6 +10403,10 @@ class App:
         rsb.pack(side="left", padx=(PAD_X, 0))
         Tooltip(rsb, "Restore the smoothing filters to their defaults and clear "
                      "the smoothing cache.")
+
+        # --- Compare & quality (v1.5.1): reference difference / ratio,
+        # the validity mask and the repeat spread, next to smoothing
+        self._build_compare_section(r)
 
         # --- Reference lines ---
         # Renamed from "Reference guides", which collided with the left
@@ -12259,8 +11782,9 @@ class App:
                                    state="readonly", width=9,
                                    values=list(WF_MODES))
                 Tooltip(wfc, "Stacked & 3D mode: off (shared baseline), "
-                             "2D stacked, 3D ridge, or 3D shape (one "
-                             "continuous surface). Keys 1 / 2 / 3 / 4.")
+                             "2D stacked, 3D ridge, 3D shape (one "
+                             "continuous surface) or Heat map. Keys "
+                             "1 / 2 / 3 / 4 / 5.")
             if "lw" in vis:
                 lwe = ttk.Entry(b1, textvariable=self.lw, width=4)
                 lwe.pack(side="right")
@@ -16763,6 +16287,439 @@ class App:
         self._df_redraw_job = None
         self._redraw()
 
+    # ---- Compare & quality (v1.5.1) ---------------------------------------
+    # Four plot features, all off by default: a reference difference or
+    # ratio, the validity mask, the repeat spread (this section) and the
+    # Heat map mode (Stacked & 3D). The arithmetic is specops'; this block
+    # only decides which records feed it and draws the answer.
+    CMP_TIPS = {
+        "ref": ("Compare every drawn absorbance trace with one loaded trace: "
+                "None, or the reference trace. Both go through the same "
+                "pipeline first (defringed when df is on, smoothed curve "
+                "against smoothed curve). Overlay, 2D stacked and Inspect."),
+        "kind": ("Difference = trace minus reference (absorbance units). "
+                 "Ratio = trace / reference, blank where the reference is "
+                 "near zero."),
+        "mask": ("Shade the wavelengths where the absorbance cannot be "
+                 "trusted, in gray behind the traces, one legend entry per "
+                 "reason: weak reference light, sample at the dark noise "
+                 "floor, saturated, or missing. The mask is the selected "
+                 "trace's (Inspect: the inspected one); with no selection, "
+                 "the points flagged in at least half the shown traces. A "
+                 "trace loaded from a processed folder without its raw "
+                 "channels is checked for missing and saturated points "
+                 "only."),
+        "spread": ("Draw a band of plus and minus one standard deviation "
+                   "of the retakes (_2, _3 files) around each trace that "
+                   "has two or more, in the trace's color. Absorbance "
+                   "only."),
+    }
+
+    def _build_compare_section(self, r):
+        """DATA > COMPARE & QUALITY: the reference, the mask, the spread."""
+        cq = self._group(r, CMP_SECTION)
+        self.cmp_ref = tk.StringVar(value=REF_NONE)
+        self.cmp_kind = tk.StringVar(value="difference")
+        self.mask_on = tk.BooleanVar(value=False)
+        self.spread_on = tk.BooleanVar(value=False)
+        # the Export dialog's analysis ticks: one export's choice, like
+        # Crop, so neither a preset nor the settings file carries them
+        self.analysis_vars = {k: tk.BooleanVar(value=False)
+                              for k in ANALYSIS_COLUMN_ORDER}
+        self._cmp_tips = {}
+        row = ttk.Frame(cq); row.pack(fill="x", pady=PAD_ROW)
+        self._lbl(row, text="Compare to", width=LBL_W).pack(side="left")
+        cb = ttk.Combobox(row, textvariable=self.cmp_ref, state="readonly",
+                          width=8, values=[REF_NONE],
+                          postcommand=self._ref_values)
+        cb.pack(side="left", fill="x", expand=True)
+        self._ref_combo = cb
+        self._cmp_tips["ref"] = Tooltip(cb, self.CMP_TIPS["ref"])
+        kr = ttk.Frame(cq); kr.pack(fill="x", pady=PAD_TIGHT)
+        self._lbl(kr, text="", width=LBL_W).pack(side="left")
+        self._ref_kind_btns = []
+        for i, (val, txt) in enumerate((("difference", "Difference"),
+                                        ("ratio", "Ratio"))):
+            b = ttk.Radiobutton(kr, text=txt, value=val,
+                                variable=self.cmp_kind, command=self._redraw)
+            b.pack(side="left", padx=((PAD_X if i else 0), 0))
+            self._ref_kind_btns.append(b)
+            Tooltip(b, self.CMP_TIPS["kind"])
+        self._cmp_tips["kind"] = None
+        mk = ttk.Checkbutton(cq, text="Shade unreliable regions",
+                             variable=self.mask_on, command=self._redraw)
+        mk.pack(anchor="w", pady=PAD_ROW)
+        self._mask_check = mk
+        self._cmp_tips["mask"] = Tooltip(mk, self.CMP_TIPS["mask"])
+        sp = ttk.Checkbutton(cq, text="Show repeat spread (+/- 1 SD)",
+                             variable=self.spread_on, command=self._redraw)
+        sp.pack(anchor="w", pady=PAD_ROW)
+        self._spread_check = sp
+        self._cmp_tips["spread"] = Tooltip(sp, self.CMP_TIPS["spread"])
+        self.cmp_ref.trace_add("write", lambda *a: self._on_ref_change())
+
+    def _ref_values(self):
+        """Fill the Compare-to list from the loaded traces (on open)."""
+        vals = [REF_NONE] + [x["label"] for x in (self.results or ())]
+        try:
+            self._ref_combo.configure(values=vals)
+        except (AttributeError, tk.TclError):
+            pass
+        return vals
+
+    def _on_ref_change(self):
+        self._sync_feature_states()
+        self._sync_export_ref_rows()
+        self._redraw()
+
+    def _has_retakes(self, records=None):
+        for x in (self.results if records is None else records) or ():
+            ra = x.get("rep_abs")
+            if ra is not None and np.ndim(ra) == 2 and np.shape(ra)[0] >= 2:
+                return True
+        return False
+
+    def _ref_chosen(self):
+        lab = str(self._safe_get(getattr(self, "cmp_ref", None), "") or "")
+        return "" if lab in ("", REF_NONE) else lab
+
+    def _feature_block(self):
+        """{control: reason it cannot apply now, or None}."""
+        out = {"ref": None, "mask": None, "spread": None}
+        mode = self.mode.get()
+        insp = mode == "inspect"
+        wf = self.wf_mode.get()
+        flat = insp or not (wf in WF_3D or wf == HEATMAP_MODE)
+        is_abs = insp or self.ydata.get() == "absorbance"
+        if not self.results:
+            why = "Run a folder first."
+            return {"ref": why, "mask": why, "spread": why}
+        if mode == "thickness":
+            why = "The Thickness plot draws no spectra."
+            return {"ref": why, "mask": why, "spread": why}
+        if not flat:
+            why = "Not in the 3D modes or the heat map."
+            out = {"ref": why, "mask": why, "spread": why}
+            return out
+        if not is_abs:
+            out["ref"] = out["spread"] = ("Absorbance only. Set Y data to "
+                                          "absorbance (Plot mode).")
+        if out["spread"] is None:
+            if self._ref_chosen():
+                out["spread"] = "Off while a reference is chosen."
+            elif not self._has_retakes():
+                out["spread"] = "No loaded trace has two or more retakes."
+        return out
+
+    def _sync_feature_states(self):
+        """Enable or disable the four controls, and say why in the tip."""
+        if getattr(self, "_ref_combo", None) is None:
+            return
+        try:
+            blk = self._feature_block()
+        except Exception:
+            return
+        pairs = (("ref", [self._ref_combo]), ("mask", [self._mask_check]),
+                 ("spread", [self._spread_check]))
+        for key, widgets in pairs:
+            why = blk.get(key)
+            for w in widgets:
+                try:
+                    if key == "ref":
+                        w.configure(state="disabled" if why else "readonly")
+                    else:
+                        w.state(["disabled"] if why else ["!disabled"])
+                except tk.TclError:
+                    pass
+            tip = self._cmp_tips.get(key)
+            if tip is not None:
+                tip.text = self.CMP_TIPS[key] + (
+                    ("\n\nNot available now: " + why) if why else "")
+        kind_off = bool(blk.get("ref")) or not self._ref_chosen()
+        for b in getattr(self, "_ref_kind_btns", ()):
+            try:
+                b.state(["disabled"] if kind_off else ["!disabled"])
+            except tk.TclError:
+                pass
+
+    def _ref_record(self):
+        """The reference record, or None. A label that is no longer loaded
+        (trace removed, another folder) falls back to None quietly."""
+        lab = self._ref_chosen()
+        if not lab:
+            return None
+        rec = next((x for x in (self.results or ()) if x["label"] == lab),
+                   None)
+        if rec is None and self.results:
+            try:
+                self.cmp_ref.set(REF_NONE)
+            except tk.TclError:
+                pass
+        return rec
+
+    def _ref_ctx(self):
+        """What a reference draw needs, or None when none applies."""
+        if self._feature_block().get("ref"):
+            return None
+        rec = self._ref_record()
+        if rec is None:
+            return None
+        kind = str(self._safe_get(self.cmp_kind, "difference"))
+        if kind not in REF_KINDS:
+            kind = "difference"
+        return {"rec": rec, "kind": kind, "label": rec["label"]}
+
+    def _ref_apply(self, r, y, ctx, smoothed=False):
+        """One trace's curve against the reference curve of the same
+        pipeline: the defringed absorbance (when df is on) or the
+        smoothed one."""
+        ref = ctx["rec"]
+        yr = self._smoothed(ref) if smoothed else self._channel(ref,
+                                                                "absorbance")
+        return specops.reference_transform(r["wl"], y, ref["wl"], yr,
+                                           ctx["kind"])
+
+    def _ref_ylabel(self, base, ctx):
+        lab = self._relabel(ctx["label"])
+        if ctx["kind"] == "ratio":
+            return "%s ratio to %s" % (base, lab)
+        return "%s difference from %s" % (base, lab)
+
+    def _mask_reason(self, r):
+        return specops.validity_mask(r, ref_frac=MASK_REF_FRAC,
+                                     n_sigma=MASK_N_SIGMA,
+                                     sat_ceiling=MASK_SAT_CEILING)[1]
+
+    def _mask_for(self, shown, unit, sel=None):
+        """(x, reason codes) of the mask to shade: one record's own, or
+        the points flagged in at least half of `shown`, on the grid of the
+        first shown trace (a code per point: the reason most traces give)."""
+        if sel is not None:
+            return (np.asarray(unit_x(sel, unit), float),
+                    self._mask_reason(sel))
+        base = shown[0]
+        x0 = np.asarray(unit_x(base, unit), float)
+        wl0 = np.asarray(base["wl"], float)
+        ncode = len(specops.REASON_NAMES)
+        counts = np.zeros((ncode, x0.size), dtype=np.intp)
+        fin0 = np.isfinite(x0)
+        for r in shown:
+            rs = self._mask_reason(r)
+            wl = np.asarray(r["wl"], float)
+            if wl.shape == wl0.shape and np.array_equal(wl, wl0):
+                mapped = rs
+            else:
+                xr = np.asarray(unit_x(r, unit), float)
+                ok = np.isfinite(xr)
+                if not ok.any():
+                    continue
+                xs, rr = xr[ok], rs[ok]
+                o = np.argsort(xs, kind="mergesort")
+                xs, rr = xs[o], rr[o]
+                xq = np.where(fin0, x0, xs[0])
+                idx = np.rint(np.interp(xq, xs, np.arange(xs.size))).astype(
+                    np.intp)
+                mapped = rr[np.clip(idx, 0, xs.size - 1)].copy()
+                mapped[~fin0 | (xq < xs[0]) | (xq > xs[-1])] = 0
+            for code in range(1, ncode):
+                counts[code] += (mapped == code)
+        flagged = counts[1:].sum(axis=0)
+        reason = np.zeros(x0.size, dtype=np.uint8)
+        hit = (flagged > 0) & (flagged * 2 >= len(shown))
+        if hit.any():
+            reason[hit] = (np.argmax(counts[1:, hit], axis=0) + 1).astype(
+                np.uint8)
+        return x0, reason
+
+    def _draw_mask(self, ax, x, reason):
+        """Gray spans behind the traces, one collection (and one legend
+        entry) per reason present. Returns the collections."""
+        from matplotlib.collections import PolyCollection
+        out = []
+        x = np.asarray(x, float)
+        for code in range(1, len(specops.REASON_NAMES)):
+            m = np.asarray(reason) == code
+            if not m.any():
+                continue
+            spans = specops.mask_runs(m, x)
+            spans = spans[np.all(np.isfinite(spans), axis=1)]
+            if not spans.size:
+                continue
+            verts = [((a, 0.0), (b, 0.0), (b, 1.0), (a, 1.0))
+                     for a, b in spans]
+            pc = PolyCollection(verts, transform=ax.get_xaxis_transform(),
+                                facecolors=[MASK_FACE],
+                                edgecolors=[MASK_EDGE], linewidths=0,
+                                zorder=0.6,
+                                label=specops.REASON_NAMES[code])
+            hatch = MASK_HATCH.get(code)
+            if hatch:
+                pc.set_hatch(hatch)
+            ax.add_collection(pc, autolim=False)
+            out.append(pc)
+        return out
+
+    def _draw_spread(self, ax, r, x, ycenter, color, zorder):
+        """The +/- 1 SD band of r's retakes around the drawn curve."""
+        ra = r.get("rep_abs")
+        if ra is None:
+            return None
+        ra = np.asarray(ra, float)
+        yc = np.asarray(ycenter, float)
+        if ra.ndim != 2 or ra.shape[0] < 2 or ra.shape[1] != yc.size:
+            return None
+        _mean, sd, _n = specops.repeat_stats(ra)
+        return ax.fill_between(np.asarray(x, float), yc - sd, yc + sd,
+                               color=color, alpha=SPREAD_ALPHA, linewidth=0,
+                               zorder=zorder)
+
+    def _is_heatmap(self):
+        return (self.wf_mode.get() == HEATMAP_MODE
+                and self.mode.get() not in ("inspect", "thickness"))
+
+    def _draw_heatmap(self, unit, cmap_name):
+        """Heat map: the shown traces on one X grid, pressure up the side,
+        the current Y channel as color."""
+        shown = self._shown()
+        if not shown:
+            return
+        chan = self.ydata.get()
+        qmap = self._qty_map(shown)
+        if qmap is not None:
+            shown = [x for x in shown if x["label"] in qmap]
+            if not shown:
+                return
+        branches = set(self._branch_of(x) for x in shown)
+        c_only = len(branches) > 1
+        if c_only:
+            shown = [x for x in shown if self._branch_of(x) == "C"]
+        use_sm = chan == "absorbance" and bool(self.show_smooth.get())
+
+        def _y(rec):
+            return self._smoothed(rec) if use_sm else self._ychan(rec, chan,
+                                                                   qmap)
+        xr = None
+        if not self.autoscale.get():
+            try:
+                a, b = float(self.xmin.get()), float(self.xmax.get())
+                if a != b:
+                    xr = (a, b)
+            except (ValueError, tk.TclError):
+                xr = None
+        try:
+            px = int(self.canvas.get_tk_widget().winfo_width())
+        except Exception:
+            px = 600
+        nx = max(2, min(HEATMAP_NX_MAX, px if px > 2 else 600))
+        self._heat_nx = nx
+        xe, pe, Z = specops.heatmap_grid(shown, y_key=_y, x_unit=unit,
+                                         nx=nx, x_range=xr)
+        if Z.size == 0:
+            self.ax.text(0.5, 0.5, "No shown trace has a series value.",
+                         transform=self.ax.transAxes, ha="center",
+                         va="center", color=self._mpl_colors()[1])
+            return
+        cm = colormaps._continuous_cmap(cmap_name)
+        if self.cmap_rev.get():
+            cm = cm.reversed()
+        norm = None
+        Zm = np.ma.masked_invalid(Z)
+        if getattr(self, "yscale", None) is not None \
+                and self.yscale.get() == "log":
+            pos = Z[np.isfinite(Z) & (Z > 0)]
+            if pos.size:
+                from matplotlib.colors import LogNorm
+                norm = LogNorm(vmin=float(pos.min()), vmax=float(pos.max()))
+                Zm = np.ma.masked_where(~(np.isfinite(Z) & (Z > 0)), Z)
+        mesh = self.ax.pcolormesh(xe, pe, Zm, cmap=cm, norm=norm,
+                                  shading="flat", rasterized=True)
+        self._heat_mesh = mesh
+        _ckw = self._cbar_kwargs()
+        _ckw.pop("label", None)
+        cb = self.fig.colorbar(mesh, ax=self.ax, **_ckw)
+        self._style_colorbar(cb)
+        cb.set_label(self._ydata_label())
+        self._last_cbar = cb
+        self.ax.set_xlim(float(xe[0]), float(xe[-1]))
+        self.ax.set_ylim(float(pe[0]), float(pe[-1]))
+        if c_only:
+            self.ax.text(0.99, 0.99, "Compression branch only",
+                         transform=self.ax.transAxes, ha="right", va="top",
+                         fontsize=7, color=self._mpl_colors()[1], alpha=0.8)
+
+    def _analysis_columns_for(self, r, want, ref):
+        """The (header, values) analysis columns of one record."""
+        out = []
+        wl = np.asarray(r["wl"], float)
+        a = np.asarray(r["absorbance"], float)
+        if ref is not None:
+            rlab = ref["label"]
+            for key, kind, h in (("ref_diff", "difference", REF_COLUMNS[0]),
+                                 ("ref_ratio", "ratio", REF_COLUMNS[1])):
+                if key in want:
+                    out.append(("%s [ref: %s]" % (h, rlab),
+                                specops.reference_transform(
+                                    wl, a, ref["wl"], ref["absorbance"],
+                                    kind)))
+        if "valid" in want:
+            m, _rs = specops.validity_mask(r, ref_frac=MASK_REF_FRAC,
+                                           n_sigma=MASK_N_SIGMA,
+                                           sat_ceiling=MASK_SAT_CEILING)
+            out.append((self._valid_header(), m.astype(float)))
+        if "repeats" in want:
+            ra = r.get("rep_abs")
+            if ra is None or np.shape(ra)[-1] != a.size:
+                ra = a
+            mean, sd, n = specops.repeat_stats(ra)
+            out += [(REPEAT_COLUMNS[0], mean), (REPEAT_COLUMNS[1], sd),
+                    (REPEAT_COLUMNS[2], n)]
+        return out
+
+    @staticmethod
+    def _valid_header():
+        return ("%s [ref_frac %g; n_sigma %g; sat_ceiling %g]"
+                % (VALID_COLUMN, MASK_REF_FRAC, MASK_N_SIGMA,
+                   MASK_SAT_CEILING))
+
+    def _analysis_ticks(self):
+        """The ticked analysis columns of the Export dialog; the two
+        reference ones count only while a reference is chosen."""
+        held = getattr(self, "analysis_vars", None) or {}
+        ref_on = bool(self._ref_chosen())
+        out = []
+        for k in ANALYSIS_COLUMN_ORDER:
+            if not self._safe_get(held.get(k), False):
+                continue
+            if k in ("ref_diff", "ref_ratio") and not ref_on:
+                continue
+            out.append(k)
+        return out
+
+    def _sync_export_ref_rows(self):
+        """Show the two reference rows of the Export dialog only while a
+        reference is chosen."""
+        rows = getattr(self, "_analysis_checks", None) or {}
+        on = bool(self._ref_chosen())
+        for k in ("ref_diff", "ref_ratio"):
+            c = rows.get(k)
+            if c is None:
+                continue
+            try:
+                if not c.winfo_exists():
+                    continue
+                if on and not c.winfo_manager():
+                    c.pack(anchor="w", pady=PAD_ROW,
+                           before=rows.get("valid"))
+                elif not on and c.winfo_manager():
+                    c.pack_forget()
+            except tk.TclError:
+                pass
+        if rows:
+            try:
+                self._fit_export_dialog()
+            except Exception:
+                pass
+
     def _smoothed(self, r):
         if r["label"] not in self.smooth_cache:
             self.smooth_cache[r["label"]] = smoothing.smooth_curve(
@@ -16778,7 +16735,7 @@ class App:
         except Exception:
             pass
 
-    def _set_limits(self):
+    def _set_limits(self, y=True):
         if self.autoscale.get():
             return
         def fv(s):
@@ -16794,7 +16751,7 @@ class App:
                                 "X min equals X max; ignoring the X limits.")
             else:
                 self.ax.set_xlim(x0, x1)
-        if y0 is not None and y1 is not None:
+        if y and y0 is not None and y1 is not None:
             if y0 == y1:
                 self._warn_once("ylim_eq", "Limits & scale",
                                 "Y min equals Y max; ignoring the Y limits.")
@@ -17518,7 +17475,7 @@ class App:
                 pass
 
     def _legend_or_colorbar(self, entries, cmap_name, pmin, pmax,
-                            ScalarMappable, Normalize):
+                            ScalarMappable, Normalize, extra=None):
         continuous = not colormaps.is_categorical(cmap_name)
         # A per-trace legend on a continuous (pressure-mapped) colormap with
         # many traces is unpublishable and hides the data; a colorbar is the
@@ -17562,15 +17519,26 @@ class App:
                               "categorical colormap, for a discrete legend."
                               % len(entries))
         if auto_cbar:
-            return                  # the bar REPLACES an unpublishable key
+            # the bar REPLACES an unpublishable key; the mask entries
+            # (extra) still need one of their own
+            if extra and self.legend_on.get():
+                self._make_legend(list(extra),
+                                  [c.get_label() for c in extra])
+            return
         if (getattr(self, "legend_direct", None) is not None
                 and self.legend_direct.get() and entries):
             if not (self.wf_mode.get() == "2D stacked"
                     and self.wf_label.get()):
                 self._direct_labels_2d(entries)
+            if extra and self.legend_on.get():
+                self._make_legend(list(extra),
+                                  [c.get_label() for c in extra])
         elif self.legend_on.get() and entries:
             h, l = self._ordered_legend(entries)
             h = self._legend_bicolor(self._legend_handles(h))
+            if extra:
+                h = list(h) + list(extra)
+                l = list(l) + [c.get_label() for c in extra]
             loc = self.legend_loc.get()
             kw = {"fontsize": int(self.legend_fs.get()),
                   "ncol": int(self.legend_cols.get())}
@@ -18820,6 +18788,7 @@ class App:
         cmap_name = self.cmap.get()
         lw = float(self.lw.get())
         self._update_toolbar_mode()
+        self._sync_feature_states()      # Compare & quality: what applies
 
         # the thickness line reports on the thickness plot and nothing
         # else, so it clears itself on the way out of that mode
@@ -18898,10 +18867,16 @@ class App:
         # everything downstream that assumes wavelength -- the reference
         # markers, the second unit on top, the inset -- is skipped for it.
         thick = self.mode.get() == "thickness"
+        # v1.5.1 Heat map: a 2D mode of Stacked & 3D with pressure up the
+        # side, so nothing spelled in absorbance (Y limits, horizontal
+        # lines, the right axis, the inset) applies to it
+        heat = self._is_heatmap()
         if self.mode.get() == "inspect":
             self._draw_inspect(unit, lw)
         elif thick:
             self._draw_thickness(lw)
+        elif heat:
+            self._draw_heatmap(unit, cmap_name)
         else:
             self._draw_overlay(unit, cmap_name, lw, ScalarMappable, Normalize)
 
@@ -18910,8 +18885,14 @@ class App:
             _ydef = "Counts"
         elif thick:
             _ydef = self.THICK_YLABEL
+        elif heat:
+            _ydef = self._vlabel()
         else:
             _ydef = self._ydata_label()
+            _rc = (self._ref_ctx() if self.ydata.get() == "absorbance"
+                   and self._ref_chosen() else None)
+            if _rc is not None:
+                _ydef = self._ref_ylabel(_ydef, _rc)
         _xdef = self._vlabel() if thick else unit_label(unit)
         if not thick:
             self._autofill_labels(unit_label(unit), _ydef)
@@ -18959,7 +18940,7 @@ class App:
             ha = float(self.hmark_alpha.get())
         except (ValueError, tk.TclError):
             ha = 1.0
-        for yp in ([] if thick else self._hmarker_positions()):
+        for yp in ([] if (thick or heat) else self._hmarker_positions()):
             self.ax.axhline(yp, color=self.hmark_color.get(), ls=hls, lw=hlw,
                             alpha=ha)
 
@@ -18967,10 +18948,12 @@ class App:
         # x-range
         self._apply_grid(self.ax, is3d=False)
         self._cosmetics_2d()
-        self._set_limits()
+        if heat:
+            self.ax.set_yscale("linear")     # log Y is the color norm here
+        self._set_limits(y=not heat)
         if self.flipx.get():
             self.ax.invert_xaxis()
-        if self.flipy.get():
+        if self.flipy.get() and not heat:
             self.ax.invert_yaxis()
 
         # top axis: wn / eV are reciprocal in wavelength, so the wavelength
@@ -18996,7 +18979,7 @@ class App:
                 self._warn_once("topaxis_fail", "Top axis",
                                 "Drawing the top axis failed: %s" % e)
 
-        if not thick:
+        if not thick and not heat:
             self._build_right_axis(unit)
             self._draw_inset()
         self._apply_tick_format()
@@ -19159,6 +19142,9 @@ class App:
                          % self._vname().lower())
             elif is3d:
                 _hint = ("3D: X=wavelength  Y=%s  Z=absorbance"
+                         % self._vname().lower())
+            elif self._is_heatmap():
+                _hint = ("Heat map: X=wavelength  Y=%s  color=Y data"
                          % self._vname().lower())
             else:
                 _hint = "2D: X=wavelength  Y=absorbance  (Z = 3D only)"
@@ -19863,9 +19849,21 @@ class App:
         # R9b item 2: nineteen absorbance curves at a 0.2 step are one
         # black smear. Auto separation measures the gap the traces need
         # and uses that instead.
+        # v1.5.1 reference: with one chosen, every drawn absorbance curve
+        # is its transform against the reference (a map in the formula
+        # map's place, so the stacking gap measures what is drawn)
+        _rctx = self._ref_ctx() if (is_abs and qmap is None) else None
+        ymap = qmap
+        if _rctx is not None:
+            ymap = {x["label"]: self._ref_apply(
+                x, self._ychan(x, chan, None), _rctx) for x in shown}
         if stacked and bool(self._safe_get(
                 getattr(self, "wf_auto_sep", None), True)):
-            step = self._stack_step(shown, chan, qmap, step)
+            step = self._stack_step(shown, chan, ymap, step)
+        _blk = self._feature_block() if self.results else {}
+        _spread = (bool(self._safe_get(getattr(self, "spread_on", None),
+                                       False))
+                   and not _blk.get("spread"))
 
         entries = []
         self._pick_map = {}
@@ -19879,7 +19877,7 @@ class App:
             x = unit_x(r, unit)
             lkw = self._markevery(self._trace_line_kw(r, lw), len(x))
             off = rank * step if stacked else 0.0
-            y = self._ychan(r, chan, qmap) + off
+            y = self._ychan(r, chan, ymap) + off
             _bi = self._is_d(r)
             _raw = None
             _sm = bool(is_abs and self.show_smooth.get())
@@ -19892,11 +19890,18 @@ class App:
                     _rkw.pop("marker", None); _rkw.pop("markersize", None)
                     _raw = self._plot_branch((x, y), dict(_rkw, color=color),
                                              _bi)
+                _ys = (self._smoothed(r) if _rctx is None else
+                       self._ref_apply(r, self._smoothed(r), _rctx, True))
+                _yc = _ys + off
                 line = self._plot_branch(
-                    (x, self._smoothed(r) + off),
+                    (x, _yc),
                     dict(lkw, color=color, lw=lkw["lw"] * 1.6), _bi)
             else:
+                _yc = y
                 line = self._plot_branch((x, y), dict(lkw, color=color), _bi)
+            if _spread:
+                self._draw_spread(self.ax, r, x, _yc, color,
+                                  line.get_zorder() - 0.3)
             line.set_picker(3)
             self._pick_map[line] = r["label"]
             _sel = getattr(self, "_sel_trace", None) == r["label"]
@@ -19910,7 +19915,12 @@ class App:
             if (is_abs and getattr(self, "df_compare", None) is not None
                     and self.df_compare.get() and self.show_notch.get()
                     and r["label"] == getattr(self, "_sel_trace", None)):
-                self.ax.plot(x, np.asarray(r["absorbance"], float) + off,
+                _ra = np.asarray(r["absorbance"], float)
+                if _rctx is not None:
+                    _ra = specops.reference_transform(
+                        r["wl"], _ra, _rctx["rec"]["wl"],
+                        _rctx["rec"]["absorbance"], _rctx["kind"])
+                self.ax.plot(x, _ra + off,
                              color="#909090", lw=max(0.8, lw * 0.9),
                              ls="--", alpha=0.8, zorder=1.5)
                 _lw_extra = True
@@ -19925,8 +19935,15 @@ class App:
                     self.ax.text(np.nanmax(xs), np.nanmedian(y), "%.1f" %
                                  r["pressure_val"], fontsize=7, va="center",
                                  color=color)
+        _mask = []
+        if (bool(self._safe_get(getattr(self, "mask_on", None), False))
+                and not _blk.get("mask")):
+            _sl = getattr(self, "_sel_trace", None)
+            _srec = next((x for x in shown if x["label"] == _sl), None)
+            _mask = self._draw_mask(self.ax,
+                                    *self._mask_for(shown, unit, _srec))
         self._legend_or_colorbar(entries, cmap_name, pmin, pmax,
-                                 ScalarMappable, Normalize)
+                                 ScalarMappable, Normalize, extra=_mask)
         self._fast_note(_tracks, _lw_extra)
 
     # how many interpolated 3D sheets to keep: enough to flip between a
@@ -20804,6 +20821,11 @@ class App:
         if r is None:
             return
         x = unit_x(r, unit)
+        _blk = self._feature_block()
+        if (bool(self._safe_get(getattr(self, "mask_on", None), False))
+                and not _blk.get("mask")):
+            # labelled collections: the legend below picks them up
+            self._draw_mask(self.ax, *self._mask_for([r], unit, r))
         if self.ins_S.get():
             self.ax.plot(x, r["samp_c"], color="#1f77b4", lw=lw, label="Sample")
         if self.ins_B.get():
@@ -20813,8 +20835,19 @@ class App:
         h1, l1 = self.ax.get_legend_handles_labels()
         if self.ins_A.get():
             ax2 = self.ax.twinx()
-            ax2.plot(x, self._abs(r), color="#d62728", lw=lw, label="Absorbance")
-            ax2.set_ylabel("Absorbance")
+            _ya = self._abs(r)
+            _ylab = "Absorbance"
+            _rctx = self._ref_ctx()
+            if _rctx is not None:
+                _ya = self._ref_apply(r, _ya, _rctx)
+                _ylab = self._ref_ylabel(_ylab, _rctx)
+            _al, = ax2.plot(x, _ya, color="#d62728", lw=lw,
+                            label="Absorbance")
+            if (bool(self._safe_get(getattr(self, "spread_on", None), False))
+                    and not _blk.get("spread")):
+                self._draw_spread(ax2, r, x, _ya, "#d62728",
+                                  _al.get_zorder() - 0.3)
+            ax2.set_ylabel(_ylab)
             # theme the twin axis: _cosmetics_2d styles only self.ax, so ax2
             # would keep matplotlib-default black text/spines in dark themes
             _fg = self._mpl_colors()[1]
@@ -22688,6 +22721,9 @@ class App:
             "thick_miss": self.thick_miss, "thick_line": self.thick_line,
             "wf_mode": self.wf_mode, "wf_step": self.wf_step,
             "wf_label": self.wf_label, "show_smooth": self.show_smooth,
+            # v1.5.1 DATA > COMPARE & QUALITY (all off by default)
+            "cmp_ref": self.cmp_ref, "cmp_kind": self.cmp_kind,
+            "mask_on": self.mask_on, "spread_on": self.spread_on,
             # show_notch is the df switch and stays; the width and the
             # three detection gates went to the fringe workbench in R10,
             # so an old preset carrying them is simply read past.
@@ -23463,7 +23499,8 @@ class App:
         toks = {"tab": self._tab_name(), "mode": self.mode.get(),
                 "wf": ("2Dstacked" if wf == "2D stacked" else
                        "3Dridge" if wf == "3D ridge" else
-                       "3Dshape" if wf == "3D shape" else "overlay"),
+                       "3Dshape" if wf == "3D shape" else
+                       "heatmap" if wf == HEATMAP_MODE else "overlay"),
                 "preset": self.fig_preset.get(), "cmap": self.cmap.get(),
                 "date": _dt.date.today().isoformat()}
         out = tpl
@@ -23890,7 +23927,7 @@ class App:
         return written, skipped
 
     def _write_final_csvs(self, results, folder, columns=None, crop_nm=None,
-                          cd_names=None):
+                          cd_names=None, analysis=None):
         """ONE CSV per trace: the reduction's base columns plus whatever is
         ticked, written through engine's own writer.
 
@@ -23907,6 +23944,11 @@ class App:
         rewritten under a new name is removed, so the folder holds one file
         per point and Load previous run cannot read the same measurement
         twice.
+
+        `analysis` is a sequence drawn from ANALYSIS_COLUMN_ORDER (the
+        Export dialog's own ticks, never a Run's): the reference columns
+        against the reference chosen in DATA > COMPARE & QUALITY, the
+        Valid flag and the repeat statistics, after every other column.
 
         Returns {"paths": [...], "columns": [the extra headers],
         "params": {...}}.
@@ -23935,6 +23977,16 @@ class App:
                               "Data > Formulas.")
                 want = [k for k in want if k != "formula"]
         fhdr = self._formula_csv_header(q, want) if q is not None else None
+        awant = [k for k in ANALYSIS_COLUMN_ORDER if k in (analysis or ())]
+        aref = None
+        if any(k in ("ref_diff", "ref_ratio") for k in awant):
+            aref = self._ref_record()
+            if aref is None:
+                self._logline("  CSV   reference columns skipped: no "
+                              "reference is chosen in Data > Compare & "
+                              "quality.")
+                awant = [k for k in awant if k not in ("ref_diff",
+                                                       "ref_ratio")]
         headers, n_own = [], 0
         taken, twins = set(), []
         for r in results:
@@ -23966,6 +24018,8 @@ class App:
                     extra.append((fhdr, np.asarray(
                         formulas.evaluate_quantity(
                             q, self._formula_columns(r)), float)))
+                if awant:
+                    extra += self._analysis_columns_for(r, awant, aref)
                 rec = dict(r)
                 if crop is not None:
                     mask = (wl >= crop[0]) & (wl <= crop[1])
@@ -24019,6 +24073,13 @@ class App:
                     per_trace=self._recipe_provenance(recipes))}
         if "smoothed" in want:
             cp["smoothed"] = {"smoothing": dict(self.smooth_params)}
+        if awant:
+            cp["analysis"] = {
+                "columns": list(awant),
+                "reference": (aref["label"] if aref is not None else None),
+                "mask_thresholds": {"ref_frac": MASK_REF_FRAC,
+                                    "n_sigma": MASK_N_SIGMA,
+                                    "sat_ceiling": MASK_SAT_CEILING}}
         if q is not None:
             cp["formula"] = {"name": q["name"], "key": q["key"],
                              "expr": q["expr"], "unit": q["unit"],
@@ -24130,6 +24191,21 @@ class App:
             side="left", padx=(PAD_X, 0))
         self._lbl(crow, text="nm").pack(side="left", padx=(PAD_X_TIGHT, 0))
         Tooltip(self._crop_check, EXPORT_CROP_TIP)
+
+        # v1.5.1 analysis columns: this export's own choice, like Crop
+        acard = self._card(main, grow="x")
+        acard.pack(fill="x", pady=PAD_ROW)
+        acard.set_title(self._lf_header(acard, "Analysis columns"))
+        self._analysis_checks = {}
+        for k in ANALYSIS_COLUMN_ORDER:
+            c = ttk.Checkbutton(acard.body, text=ANALYSIS_LABELS[k],
+                                variable=self.analysis_vars[k])
+            c.pack(anchor="w", pady=PAD_ROW)
+            Tooltip(c, ANALYSIS_TIPS[k])
+            self._analysis_checks[k] = c
+        if not self._ref_chosen():
+            for k in ("ref_diff", "ref_ratio"):
+                self._analysis_checks[k].pack_forget()
 
         dst = self._card(main, grow="x")
         dst.pack(fill="x", pady=PAD_ROW)
@@ -24305,7 +24381,8 @@ class App:
         on, lo, hi = self._crop_nm()
         try:
             res = self._write_final_csvs(self.results, folder,
-                                         crop_nm=((lo, hi) if on else None))
+                                         crop_nm=((lo, hi) if on else None),
+                                         analysis=self._analysis_ticks())
         except OSError as e:
             self._export_say("Writing failed: %s" % (e,), WARN)
             self._show_status(self._data_status, "export failed", WARN)
