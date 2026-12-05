@@ -51,7 +51,7 @@ def test_reads_as_prose_wants_three_lowercase_words():
 
 
 def test_verbatim_shape_reads_the_line_not_its_depth():
-    assert guide_tour.is_verbatim_shape("docs/guide_content/00_quick_start.md")
+    assert guide_tour.is_verbatim_shape("docs/guide_content/70_reference.md")
     assert guide_tour.is_verbatim_shape("A = -log10((S - D) / (B - D))")
     assert guide_tour.is_verbatim_shape("{DAC}_{SAMPLE}_absorbance.csv")
     assert guide_tour.is_verbatim_shape("v1.5.0")           # digit-heavy token

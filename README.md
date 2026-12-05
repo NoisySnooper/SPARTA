@@ -25,6 +25,11 @@ from diamond-anvil-cell experiments. Developed for NSLS-II beamline 22-IR-1
   and refractive index. The lab's 5-step Savitzky-Golay smoothing is built in.
 - Plots overlay, inspect-one-trace, thickness, 2D stacked, 3D ridge and a
   continuous 3D shape surface. The 3D surface exports as a watertight STL.
+- Compares every trace with a reference (difference or ratio), shades the
+  wavelengths where the absorbance cannot be trusted, draws the spread of
+  repeated scans, and maps a pressure series as a heat map.
+- A command line (`python cli.py reduce|export|figure`) reduces a folder,
+  writes the CSVs or saves a figure without opening a window.
 - Journal presets (Nature, Science, RSI/AIP, APS, Elsevier) set the column
   width and house style in one pick, with a preview at the export size.
 - Multi-tab sessions, each with its own data, folders, settings and undo

@@ -261,9 +261,11 @@ PANEL_GUIDE = (
     "    shown trace.\n"
     "\n"
     "PLOT > STACKED & 3D\n"
-    "  Mode: off, 2D stacked, 3D ridge or 3D shape (keys 1 to 4). 2D\n"
-    "    stacked shifts each trace up by Offset/step. 3D shape joins the\n"
-    "    ridges into one surface.\n"
+    "  Mode: off, 2D stacked, 3D ridge, 3D shape or Heat map (keys 1 to\n"
+    "    5). 2D stacked shifts each trace up by Offset/step. 3D shape\n"
+    "    joins the ridges into one surface.\n"
+    "  Heat map: the series value up the side, the Y axis channel as\n"
+    "    color. With C and D both shown, only C is drawn.\n"
     "  'Auto separation (2D stacked)' picks a gap that keeps every pair\n"
     "    of curves apart.\n"
     "\n"
@@ -353,6 +355,14 @@ PANEL_GUIDE = (
     "  Show smoothed draws the Igor 5-step smoothed curve over the raw\n"
     "    one. 'Smoothing settings' holds the filter: cutoff, density,\n"
     "    Hampel, split Savitzky-Golay (101 / 51 points) and jump.\n"
+    "\n"
+    "DATA > COMPARE & QUALITY\n"
+    "  Compare to: a reference trace. Difference draws each trace minus\n"
+    "    it, Ratio each trace over it. Absorbance only.\n"
+    "  Shade unreliable regions: gray bands where the absorbance cannot\n"
+    "    be trusted in the selected trace, or in half the shown traces.\n"
+    "  Show repeat spread (+/- 1 SD): a band over each trace's retakes.\n"
+    "  All three work in Overlay, 2D stacked and Inspect only.\n"
     "\n"
     "DATA > TRACES\n"
     "  One row per loaded point. The check shows it; the D box marks it\n"
@@ -756,12 +766,14 @@ def guide_views(builtin=None, base_dir=None, segments=None):
     """Ordered {view name: text} for the Guide / notes dropdown.
 
     `builtin` is app.py's REF_VIEWS: the texts compiled into the program.
-    Views the manifest maps to a file are read from disk - reflowed to
-    reading width (see guide_segments above) - while views with no file
-    (Absorbance reference, Panel guide) keep their compiled text as is.
+    The two code-owned views (CODE_VIEWS: Quick start and Panel guide)
+    always come from this module: the quick start reflowed, the panel
+    guide raw. Every other view the manifest maps to a file is read from
+    disk and reflowed to reading width (see guide_segments above).
     Missing content tree, unreadable manifest, unreadable file: that view
-    falls back to the compiled text, so the dropdown is never empty and
-    the program never fails to start over a missing doc.
+    falls back to app.py's compiled text (Absorbance reference falls back
+    to INFO_TEXT, for example), so the dropdown is never empty and the
+    program never fails to start over a missing doc.
 
     `segments`, when a dict is passed, is filled with {view name:
     [(tag, text), ...]} for every view returned - the same texts, plus

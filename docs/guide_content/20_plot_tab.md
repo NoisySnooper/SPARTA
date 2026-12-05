@@ -25,13 +25,15 @@ PLOT > PLOT MODE
 PLOT > STACKED & 3D
 
   Control            What it does                          Default
-  Mode               off, 2D stacked, 3D ridge, 3D shape   off
+  Mode               how the traces are arranged           off
   Offset/step        gap between stacked curves            0.2
   Auto separation    gap set from the data                 on
   Label each ridge   series value at each ridge            on
 
-  Keys 1 to 4 switch the mode. 3D shape joins the ridges into one
-  continuous surface.
+  Mode is off, 2D stacked, 3D ridge, 3D shape or Heat map. Keys 1 to
+  5 pick them in that order. 3D shape joins the ridges into one
+  continuous surface. Heat map colors by the Y axis channel, with the
+  series value up the side.
 
 
 PLOT > 2D PLOT OPTIONS

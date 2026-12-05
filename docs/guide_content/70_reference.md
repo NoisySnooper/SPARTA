@@ -13,9 +13,8 @@ ABSORBANCE
 
   S is the sample, B the background (reference) and D the dark
   channel. A is blank (NaN) where the ratio is zero, negative or
-  infinite. The
-  definition is the Beer-Lambert absorbance (Swinehart, J. Chem.
-  Educ. 39, 333, 1962).
+  infinite. The definition is the Beer-Lambert absorbance
+  (Swinehart, J. Chem. Educ. 39, 333, 1962).
 
       transmittance [%] = 100 * 10^(-A)
       wavenumber [cm-1] = 1e7 / wavelength [nm]

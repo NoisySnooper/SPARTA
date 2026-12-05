@@ -1,6 +1,6 @@
 RECIPES: DATA AND FILES
 
-Six tasks, step by step. The other Recipes view covers analysis and
+Seven tasks, step by step. The other Recipes view covers analysis and
 figures.
 
 
@@ -83,3 +83,23 @@ SAVE AND REUSE A PRESET
      DATA FILES ticks stay as they are.
   5. To keep the folders too, press 'Save project...'. 'Open
      project...' restores everything from that .json file.
+
+
+WORK FROM THE COMMAND LINE
+
+  1. In a terminal in the program folder, type one of:
+
+      python cli.py reduce FOLDER [--out DIR] [-v]
+      python cli.py export FOLDER --out DIR [--columns a,b]
+                           [--crop LO,HI]
+      python cli.py figure FOLDER --out FILE [--preset FILE]
+                           [--size WxH] [--dpi N]
+
+  2. reduce writes one CSV per trace, by default to FOLDER_absorbance.
+     export writes the Export dialog's CSVs. --columns takes
+     absorbance, defringed, smoothed, formula and cd_tagged; --crop is
+     in nm. figure saves a .png, .pdf or .svg; --size is in inches.
+  3. export and figure need a desktop session and take about 15 to
+     20 s. No window opens.
+  4. Raw files are read with the built-in name format. Your settings
+     are never touched. Exit codes: 0 success, 1 failure, 2 usage.

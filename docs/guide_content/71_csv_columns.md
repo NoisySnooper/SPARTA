@@ -30,6 +30,25 @@ TRACE CSV
   formula key that repeats a column name gets _formula appended.
 
 
+ANALYSIS COLUMNS
+
+  The Export dialog's Analysis columns ticks add these last, for that
+  one export only. A Run never writes them. The reference rows show
+  while DATA > COMPARE & QUALITY names a reference.
+
+  Tick                        Column header
+  Difference from reference   Absorbance_minus_ref [ref: LABEL]
+  Ratio to reference          Absorbance_over_ref [ref: LABEL]
+  Validity flag               Valid [thresholds], in full below
+  Repeat statistics           Absorbance_mean, Absorbance_sd, N_repeats
+
+      Valid [ref_frac 0.01; n_sigma 3; sat_ceiling 4]
+
+  The reference columns use the raw Absorbance. Valid is 1 where the
+  point can be trusted, else 0. The repeat columns cover the retakes
+  (_2, _3 files); one take gives a blank SD and N_repeats 1.
+
+
 OTHER FILES FROM THE MAIN WINDOW
 
   File                        Columns

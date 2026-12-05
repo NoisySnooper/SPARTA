@@ -64,7 +64,8 @@ EXPORT > DATA FILES
   A Run writes these columns. 'Export data...', 'Export...' in the
   left panel and Ctrl+E open the Export dialog. It writes every
   loaded trace into a Destination folder. Crop keeps one wavelength
-  range, for that export alone. The CSV columns view defines every
+  range, for that export alone, and so do its Analysis columns
+  ticks. The CSV columns view defines every
   column. These ticks are not part of a preset or project.
 
 

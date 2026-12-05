@@ -1,6 +1,6 @@
 RECIPES: ANALYSIS AND FIGURES
 
-Six tasks, step by step. Each one assumes a folder is loaded. The
+Ten tasks, step by step. Each one assumes a folder is loaded. The
 other Recipes view covers data and files.
 
 
@@ -57,25 +57,40 @@ MAKE A WATERFALL
   5. For many traces, use STYLE > COLORBAR in place of the legend.
 
 
-EXPORT A FIGURE
+COMPARE EVERY TRACE WITH A REFERENCE
 
-  1. In EXPORT > FIGURE, pick a Journal preset. It sets the width,
-     fonts, line weight, spines, ticks and DPI.
-  2. In EXPORT > EXPORT, tick 'Preview at export size (WYSIWYG)'.
-  3. Above about ten traces, use STYLE > COLORBAR or 'Direct labels
-     at curves' in STYLE > LEGEND.
-  4. For italic text, pick Arial or Segoe UI in STYLE > FONTS.
-  5. Press 'Save plot...'. PDF and SVG are vector. PNG uses the DPI
-     box.
-  6. Press 'Export settings' in the Progress card to log the settings
-     for a methods section.
+  1. Use Overlay, 2D stacked or Inspect, with absorbance on the Y
+     axis.
+  2. In DATA > COMPARE & QUALITY, pick the reference in Compare to.
+  3. Pick Difference or Ratio. Ratio is blank where the reference is
+     near zero. Both curves get the same df and smoothing.
 
 
-PRINT A 3D MODEL
+SEE WHERE THE ABSORBANCE CANNOT BE TRUSTED
 
-  1. Show three or more traces for 'Surface cube'. For 'Folder
-     divider', select one trace.
-  2. Smooth or defringe first. Noise prints as thin fins.
-  3. In EXPORT > 3D PRINTING, pick Shape and set the sizes in mm.
-  4. Press 'Export STL...'. SPARTA checks the mesh before it writes.
-  5. Read the status line: triangle count, watertight result, size.
+  1. Tick 'Shade unreliable regions' in DATA > COMPARE & QUALITY.
+     Gray bands mark each reason, with its own legend entry:
+
+      Legend           Hatch   A point is flagged when
+      weak reference   //      B - D is below 1% of its maximum
+      noise floor      \\      S - D is within 3 sigma of dark noise
+      saturated        xx      A is 4 or above
+      non-finite       none    A is missing for another cause
+
+  2. Click a curve to shade its own mask. With no selection, SPARTA
+     shades the points flagged in at least half the shown traces.
+
+
+SHOW THE SPREAD OF REPEATED SCANS
+
+  1. Run a raw folder with retakes (_2, _3 files).
+  2. Tick 'Show repeat spread (+/- 1 SD)' in DATA > COMPARE & QUALITY.
+     It is off while Compare to names a reference.
+
+
+VIEW A PRESSURE SERIES AS A HEAT MAP
+
+  1. In PLOT > STACKED & 3D, set Mode to Heat map, or press 5.
+  2. The series value runs up the side. The Y axis channel sets the
+     color.
+  3. With C and D both shown, only the compression branch is drawn.
