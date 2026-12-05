@@ -55,6 +55,7 @@ import formulas
 import fringe_panel
 import export3d
 import ui_prefs
+import plotfast
 
 try:
     import sv_ttk            # modern Win11-style theme + dark mode (optional)
@@ -3977,10 +3978,45 @@ class App:
         except Exception as e:
             _log_fail("style", e)
             return
+
+        # A ttk style write, changed or not, makes Tk re-resolve and
+        # repaint every themed widget of the window on its next idle pass:
+        # 0.8 s here, measured. This method runs three times per theme
+        # switch (inside it, as its final act, and 250 ms later as the
+        # heal) and the last two write what is already there, so the heal
+        # alone cost a whole second pass. Ask first and write only what
+        # differs. The heal still heals: the comparison is with what Tk
+        # holds now, not with what was written last time.
+        def _conf(name, **opts):
+            new = {}
+            for k, v in opts.items():
+                try:
+                    cur = st.configure(name, k)
+                except Exception:
+                    cur = None
+                if cur is None or str(cur) != str(v):
+                    new[k] = v
+            if new:
+                st.configure(name, **new)
+
+        def _map(name, **specs):
+            new = {}
+            for k, spec in specs.items():
+                want = [str(x) for pair in spec for x in pair]
+                try:
+                    cur = [str(x) for x in self.root.tk.splitlist(
+                        self.root.tk.call("ttk::style", "map", name,
+                                          "-" + k))]
+                except Exception:
+                    cur = None
+                if cur != want:
+                    new[k] = spec
+            if new:
+                st.map(name, **new)
         try:
             for w in ("TFrame", "TLabel", "TLabelframe", "TLabelframe.Label",
                       "TCheckbutton", "TRadiobutton", "Card.TFrame"):
-                st.configure(w, background=uibg, foreground=fg)
+                _conf(w, background=uibg, foreground=fg)
         except Exception as e:
             _log_fail("chrome", e)
         try:
@@ -3991,18 +4027,17 @@ class App:
             # grey, which disappears on the dark accent themes, and it is
             # re-pinned here so it follows every theme switch. High
             # Contrast collapses muted to the full fg by itself.
-            st.configure("Muted.TCheckbutton", background=uibg,
-                         foreground=fg)
-            st.map("Muted.TCheckbutton",
-                   foreground=[("disabled", self._muted_fg())])
+            _conf("Muted.TCheckbutton", background=uibg, foreground=fg)
+            _map("Muted.TCheckbutton",
+                 foreground=[("disabled", self._muted_fg())])
         except Exception as e:
             _log_fail("muted check", e)
         try:
             # the settings notebook: drop sv_ttk's boxed border so the
             # tabbed panel reads as flat like the hairline cards around it
-            st.configure("TNotebook", background=uibg, borderwidth=0,
-                         bordercolor=uibg, lightcolor=uibg, darkcolor=uibg)
-            st.configure("TNotebook.Client", borderwidth=0)
+            _conf("TNotebook", background=uibg, borderwidth=0,
+                  bordercolor=uibg, lightcolor=uibg, darkcolor=uibg)
+            _conf("TNotebook.Client", borderwidth=0)
         except Exception as e:
             _log_fail("notebook", e)
         # disabled text: readable muted (sv_ttk's stock gray disappears
@@ -4016,16 +4051,16 @@ class App:
             # FOREGROUND unset, so dark themes drew unreadable text on
             # the field. Pin field bg AND fg for every widget state.
             for w in ("TEntry", "TCombobox", "TSpinbox"):
-                st.configure(w, fieldbackground=_fld, foreground=fg,
-                             background=_fld, insertcolor=fg,
-                             selectforeground=uibg, selectbackground=fg)
-                st.map(w,
-                       fieldbackground=[("readonly", _fld),
-                                        ("disabled", _fld), ("focus", _fld)],
-                       foreground=[("disabled", dfg), ("readonly", fg),
-                                   ("focus", fg)],
-                       selectforeground=[("readonly", fg)],
-                       selectbackground=[("readonly", _fld)])
+                _conf(w, fieldbackground=_fld, foreground=fg,
+                      background=_fld, insertcolor=fg,
+                      selectforeground=uibg, selectbackground=fg)
+                _map(w,
+                     fieldbackground=[("readonly", _fld),
+                                      ("disabled", _fld), ("focus", _fld)],
+                     foreground=[("disabled", dfg), ("readonly", fg),
+                                 ("focus", fg)],
+                     selectforeground=[("readonly", fg)],
+                     selectbackground=[("readonly", _fld)])
         except Exception as e:
             _log_fail("fields", e)
         try:
@@ -4041,8 +4076,14 @@ class App:
                 w = stack.pop()
                 stack.extend(w.winfo_children())
                 if w.winfo_class() in ("TEntry", "TCombobox", "TSpinbox"):
+                    # like the styles above, written only when it differs:
+                    # a configure on every field of the window, changed or
+                    # not, queued a relayout of the panels around them
+                    # (half a second on the heal pass alone, measured)
+                    _want = gfg if w in gset else ""
                     try:
-                        w.configure(foreground=(gfg if w in gset else ""))
+                        if str(w.cget("foreground")) != _want:
+                            w.configure(foreground=_want)
                     except tk.TclError:
                         pass
                     if w.winfo_class() == "TCombobox":
@@ -4050,8 +4091,10 @@ class App:
                         # hand: put any scrolled value back on char 0 here
                         # rather than pay for a second walk of the tree
                         try:
-                            w.xview_moveto(0.0)
-                        except tk.TclError:
+                            if float(w.xview()[0]) != 0.0:
+                                w.xview_moveto(0.0)
+                        except (tk.TclError, TypeError, ValueError,
+                                IndexError):
                             pass
         except Exception as e:
             _log_fail("unfreeze", e)
@@ -6588,11 +6631,44 @@ class App:
             sp = max(3, body.measure(" "))
         except tk.TclError:
             sp = 4
-        txt.tag_configure("h", font=self._F(delta + 1, "bold"), spacing1=11,
-                          spacing3=3, foreground=self._signal_fg())
-        txt.tag_configure("s", font=self._F(delta, "bold"), spacing1=8,
-                          spacing3=2, foreground=self._head_fg())
-        txt.tag_configure("b", font=body, spacing3=4)
+
+        # A Text lays its lines out again whenever a tag's font, spacing
+        # or margin is WRITTEN, changed or not, and the Guide panel is a
+        # long text: half a second per theme switch, measured, to set
+        # seventeen tags to what they already were. A theme switch moves
+        # the two inks and nothing else, so each option is written only
+        # when it differs. What is compared is what the widget holds now
+        # (read back after our own last write), so a tag someone else
+        # changed in between is still put right.
+        memo = getattr(txt, "_guide_tag_memo", None)
+        if memo is None:
+            memo = txt._guide_tag_memo = {}
+
+        def _tag(name, **kw):
+            new = {}
+            for k, v in kw.items():
+                was = memo.get((name, k))
+                if was is not None and was[0] == str(v):
+                    try:
+                        if str(txt.tag_cget(name, k)) == was[1]:
+                            continue
+                    except tk.TclError:
+                        pass
+                new[k] = v
+            if not new:
+                return
+            txt.tag_configure(name, **new)
+            for k, v in new.items():
+                try:
+                    memo[(name, k)] = (str(v), str(txt.tag_cget(name, k)))
+                except tk.TclError:
+                    memo.pop((name, k), None)
+
+        _tag("h", font=self._F(delta + 1, "bold"), spacing1=11,
+             spacing3=3, foreground=self._signal_fg())
+        _tag("s", font=self._F(delta, "bold"), spacing1=8,
+             spacing3=2, foreground=self._head_fg())
+        _tag("b", font=body, spacing3=4)
         # The hanging-indent ladder, one rung per space of depth: lmargin1
         # is where the item's first line starts, lmargin2 two spaces
         # further in, so a wrapped line lands under the item's TEXT and
@@ -6600,15 +6676,14 @@ class App:
         # paragraph's own leading spaces and clamps at 12, because a
         # 28-space hang leaves no reading width in a 40-column box.
         for d in range(0, 13):
-            txt.tag_configure("i%d" % d, font=body, spacing3=4,
-                              lmargin1=d * sp, lmargin2=(d + 2) * sp)
+            _tag("i%d" % d, font=body, spacing3=4,
+                 lmargin1=d * sp, lmargin2=(d + 2) * sp)
         # plain 'i' is the aside a caller inserts with no leading spaces
         # (the dialog Guide cards) and the rung _guide_fill gives it
-        txt.tag_configure("i", font=body, spacing3=4,
-                          lmargin1=2 * sp, lmargin2=4 * sp)
-        txt.tag_configure("m", font=(mono_font if mono_font is not None
-                                     else self._F(delta, mono=True)),
-                          spacing3=4, foreground=self._code_fg())
+        _tag("i", font=body, spacing3=4, lmargin1=2 * sp, lmargin2=4 * sp)
+        _tag("m", font=(mono_font if mono_font is not None
+                        else self._F(delta, mono=True)),
+             spacing3=4, foreground=self._code_fg())
         # one spacer font per box: the Guide panel's gear moves ITS delta
         # and nothing else's, so the gap cannot be shared across surfaces
         gapf = getattr(txt, "_guide_gap_font", None)
@@ -6620,10 +6695,15 @@ class App:
         except (tk.TclError, TypeError, ValueError):
             pt = max(7, getattr(self, "_body_size", 9) + delta)
         try:
-            gapf.configure(family=body.cget("family"), size=max(2, pt // 2))
-        except tk.TclError:
+            # a named font re-lays-out everything drawn in it when it is
+            # configured, so this one too is written only when it moves
+            _gfam, _gsize = body.cget("family"), max(2, pt // 2)
+            if (str(gapf.cget("family")) != str(_gfam)
+                    or int(str(gapf.cget("size"))) != int(_gsize)):
+                gapf.configure(family=_gfam, size=_gsize)
+        except (tk.TclError, TypeError, ValueError):
             pass
-        txt.tag_configure("gap", font=gapf)
+        _tag("gap", font=gapf)
         return txt
 
     def _guide_text_box(self, parent, width=40, delta=0):
@@ -8061,28 +8141,99 @@ class App:
         self.canvas.get_tk_widget().pack(side="top", fill="both", expand=True)
         # debounce the backend's per-<Configure> full redraw: dragging a
         # sash / hiding a pane fires a storm of Configure events and each
-        # one repainted the whole figure (75+ ms). One repaint now runs
-        # shortly after the LAST resize; the panes themselves stay instant.
+        # one repainted the whole figure. The figure is repainted ONCE,
+        # when the drag pauses; the old picture stays on screen meanwhile
+        # and the panes themselves stay instant.
+        #
+        # "Paused" is a quiet time since the last Configure of the canvas
+        # OR of the window. A fixed quiet time is not enough: laying the
+        # panels out for one step of a window drag takes Tk far longer
+        # than the figure takes to paint, so a short timer comes due in
+        # the middle of every step and the figure is painted for a size
+        # that is already gone. The quiet time therefore follows the drag
+        # itself. The window's own Configure is the first thing a new
+        # step sends, long before the canvas hears of it, so the time
+        # from the last Configure to the next one OF THE WINDOW is how
+        # long a step of this drag keeps Tk busy. The quiet time is
+        # RESIZE_STEP_FACTOR times the longest of the last few such
+        # steps, never under RESIZE_SETTLE_MS and never over
+        # RESIZE_MAX_MS. A sash drag or a pane being hidden sends no
+        # window Configure and keeps the short quiet time, and so does
+        # the very first sizing of the figure.
+        # One timer runs at a time; when it comes due it checks the clock
+        # and goes back to sleep for whatever is still missing.
         self._cfg_evt = None
         self._cfg_after = None
+        self._cfg_last = None           # when the last Configure came
+        self._cfg_gaps = []             # the last few steps of a window drag
+        self._cfg_sized = False         # the figure has followed the canvas
+        self._cfg_clock = time.perf_counter
+
+        def _resize_quiet_s():
+            lo = self.RESIZE_SETTLE_MS / 1000.0
+            if not self._cfg_sized or not self._cfg_gaps:
+                return lo
+            return min(max(lo, self.RESIZE_STEP_FACTOR * max(self._cfg_gaps)),
+                       max(lo, self.RESIZE_MAX_MS / 1000.0))
+
+        def _resize_seen(window):
+            """Note one Configure of the canvas or of the window."""
+            now = self._cfg_clock()
+            last, self._cfg_last = self._cfg_last, now
+            if last is None or now - last >= self.RESIZE_MAX_MS / 1000.0:
+                del self._cfg_gaps[:]   # a new gesture, not a step of one
+            elif window and now - last > 0.005:   # (it reports itself twice)
+                self._cfg_gaps.append(now - last)
+                del self._cfg_gaps[:-4]
+
+        def _arm_resize(ms):
+            try:
+                self._cfg_after = self.root.after(max(1, int(ms)),
+                                                  _run_resize)
+            except tk.TclError:
+                self._cfg_after = None
 
         def _run_resize():
             self._cfg_after = None
             evt = self._cfg_evt
-            if evt is not None:
-                try:
-                    self.canvas.resize(evt)
-                except Exception:
-                    pass
+            if evt is None:
+                return
+            last = self._cfg_last
+            left = (0.0 if last is None
+                    else last + _resize_quiet_s() - self._cfg_clock())
+            if left > 0.001:
+                _arm_resize(left * 1000.0 + 1.0)   # not quiet long enough
+                return
+            self._cfg_evt = None
+            self._cfg_sized = True
+            try:
+                self.canvas.resize(evt)
+            except Exception:
+                pass
 
         def _debounced_resize(evt):
             self._cfg_evt = evt
+            _resize_seen(False)
             if self._cfg_after is None:
-                try:
-                    self._cfg_after = self.root.after(80, _run_resize)
-                except tk.TclError:
-                    pass
+                _arm_resize(self.RESIZE_SETTLE_MS)
+
+        def _window_resized(evt=None):
+            _resize_seen(True)
         self.canvas.get_tk_widget().bind("<Configure>", _debounced_resize)
+        self._canvas_configure = _debounced_resize
+        self._canvas_resize_tick = _run_resize
+        self._window_configure = _window_resized
+        # the window's own Configure only: a plain bind on the toplevel
+        # would also be called for every widget inside it
+        try:
+            _top = self.root.winfo_toplevel()
+            _tag = "SpartaWindowResize"
+            if _tag not in _top.bindtags():
+                _top.bindtags((_tag,) + tuple(_top.bindtags()))
+            _top.bind_class(_tag, "<Configure>", _window_resized)
+        except tk.TclError:
+            pass
+        self.canvas.mpl_connect("draw_event", self._note_full_draw)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("button_release_event", self._on_release)
@@ -8869,13 +9020,16 @@ class App:
                 dz["rect"] = Rectangle((dz["x"], dz["y"]), 0, 0, fill=False,
                                        linestyle="--", linewidth=0.8,
                                        edgecolor="#999999")
+                # animated: a full draw leaves the box out, so the box is
+                # only ever painted over the picture by _zoom_box_frame
+                dz["rect"].set_animated(True)
                 self.ax.add_patch(dz["rect"])
             if dz["rect"] is not None:
                 dz["rect"].set_bounds(min(dz["x"], ev.xdata),
                                       min(dz["y"], ev.ydata),
                                       abs(ev.xdata - dz["x"]),
                                       abs(ev.ydata - dz["y"]))
-                self.canvas.draw_idle()
+                self._zoom_box_frame(dz)
 
     # ---- zoom: drag-box, scroll wheel, toolbar persistence ----------------
     def _toolbar_active(self):
@@ -8943,7 +9097,7 @@ class App:
             self._log_action("Drag-box zoom")
             self._redraw()
         else:
-            self.canvas.draw_idle()
+            self._zoom_box_clear(dz)
 
     def _on_scroll(self, ev):
         """Mouse-wheel zoom. In 2D it is centred on the cursor and persists
@@ -8966,7 +9120,7 @@ class App:
         self.ax.set_ylim(ev.ydata - (ev.ydata - y0) * f,
                          ev.ydata + (y1 - ev.ydata) * f)
         self._capture_zoom_limits()
-        self.canvas.draw_idle()
+        self._view_changed()
 
     def _capture_zoom_limits(self):
         """Copy the live 2D view into the limit boxes and turn Auto off, so
@@ -9025,7 +9179,7 @@ class App:
         self.ax.set_xlim(x0 + sx, x1 + sx)
         self.ax.set_ylim(y0 + sy, y1 + sy)
         self._capture_zoom_limits()
-        self.canvas.draw_idle()
+        self._view_changed()
 
     def _zoom2d(self, factor, axis=None):
         """Zoom about the view center; factor < 1 zooms in. axis = 'X' /
@@ -9044,7 +9198,7 @@ class App:
         self.ax.set_xlim(cx - hx, cx + hx)
         self.ax.set_ylim(cy - hy, cy + hy)
         self._capture_zoom_limits()
-        self.canvas.draw_idle()
+        self._view_changed()
 
     def _fit2d(self, which="both"):
         """Fit X, Y, or both axes to the plotted data. 'both' is the same as
@@ -9072,7 +9226,7 @@ class App:
             y0, y1 = self.ax.get_ylim()
             self.ax.set_ylim((hi, lo) if y0 > y1 else (lo, hi))
         self._capture_zoom_limits()
-        self.canvas.draw_idle()
+        self._view_changed()
 
     # ---- View (3D): arrow-key camera orbit (new; sliders/presets remain)
     def _wf_is3d(self):
@@ -17619,11 +17773,14 @@ class App:
         except Exception:
             pass
 
-    def _style_legend(self, leg):
-        self._wire_legend_picks(leg)
-        """Theme + user-style the legend frame and text."""
-        if not leg:
-            return
+    def _style_legend_frame(self, leg):
+        """The legend box: face, edge and border width from the Legend
+        panel. Returns the text colour the rest of the styling uses.
+
+        Its own function because the three frame sliders (box opacity,
+        border opacity, border width) change nothing else, so a slider
+        drag can restyle the standing legend through the same code a
+        rebuild runs (see _fast_frame)."""
         # the legend sits ON the plot page, so its face must follow the
         # EFFECTIVE page colour (white when 'theme bg' is off), not the
         # theme's plot palette -- a dark accent theme was drawing a dark
@@ -17650,6 +17807,14 @@ class App:
             fr.set_linewidth(float(self.legend_bw.get()))
         else:
             fr.set_edgecolor("none"); fr.set_linewidth(0)
+        return tcol
+
+    def _style_legend(self, leg):
+        self._wire_legend_picks(leg)
+        """Theme + user-style the legend frame and text."""
+        if not leg:
+            return
+        tcol = self._style_legend_frame(leg)
         for t in leg.get_texts():
             t.set_color(tcol)
             t.set_fontweight(self._fw(getattr(self, "legend_bold", None)))
@@ -17663,12 +17828,29 @@ class App:
         # because a rebuild makes a new one, so the answer is kept and
         # re-used. The key is the box geometry the packer asks about plus
         # the anchor box, which is what a bare canvas resize changes.
+        #
+        # The one scan each legend still pays goes through
+        # plotfast.best_legend_offset first: matplotlib's own arithmetic
+        # on the same numbers, organised so a curve of thousands of
+        # points is not walked nine times. It returns the position
+        # matplotlib would (tests/test_perf.py holds the two side by
+        # side) or None, and None is answered by matplotlib itself.
         try:
             _leg_memo = {}
             _leg_find = leg._findoffset
 
+            def _best(width, height, xdescent, ydescent, renderer,
+                      _find=_leg_find, _leg=leg):
+                hit = None
+                if self.FAST_LEGEND_BEST:
+                    hit = plotfast.best_legend_offset(
+                        _leg, width, height, xdescent, ydescent, renderer)
+                if hit is None:
+                    hit = _find(width, height, xdescent, ydescent, renderer)
+                return hit
+
             def _memo_findoffset(width, height, xdescent, ydescent,
-                                 renderer, _memo=_leg_memo, _find=_leg_find,
+                                 renderer, _memo=_leg_memo, _find=_best,
                                  _leg=leg):
                 try:
                     _bb = _leg.get_bbox_to_anchor()
@@ -17681,7 +17863,10 @@ class App:
                 hit = _memo.get(key)
                 if hit is None:
                     hit = _find(width, height, xdescent, ydescent, renderer)
-                    _memo[key] = hit
+                    # an answer worked out while the curves are thinned
+                    # for a stand-in frame is good for that frame only
+                    if not getattr(self, "_drafting", False):
+                        _memo[key] = hit
                 return hit
             leg._legend_box.set_offset(_memo_findoffset)
         except Exception:
@@ -17867,9 +18052,513 @@ class App:
         if getattr(self, "_redraw_after", None):
             return
         try:
-            self._redraw_after = self.root.after_idle(self._redraw_now)
+            self._redraw_after = self.root.after_idle(self._redraw_idle)
         except Exception:
             self._redraw_now()
+
+    # ---- fast frames -------------------------------------------------------
+    # A full redraw clears the figure, rebuilds every artist and strokes
+    # every curve at full fidelity. That is right for one click and too
+    # slow for a drag, where it runs once per step. So ONE change is
+    # still drawn exactly as before, and a RUN of changes (a slider drag,
+    # a held arrow, a spinning wheel) gets a stand-in frame per step and
+    # the real draw once, when the hand stops:
+    #
+    #   * a slider that only restyles standing artists (line width, raw
+    #     opacity, the legend frame) repaints just those over a kept
+    #     picture of everything else (plotfast.BlitLayer), from its first
+    #     step;
+    #   * the zoom box is drawn over the picture already on screen;
+    #   * the second and later steps of a wheel zoom or a pan repaint with
+    #     the curves thinned to the pixel columns they cover;
+    #   * the second and later steps of any other run are rebuilt as
+    #     before and painted with thinned curves.
+    #
+    # Every stand-in is followed by the real thing: _settle_now runs the
+    # same full rebuild (or the same full paint) the old path ran, so the
+    # figure that settles is the one a direct _redraw_now would have
+    # drawn. Nothing here ever leaves thinned data in an artist: the swap
+    # lives inside plotfast.draft_lines and is undone before it returns,
+    # so a save, a copy or a pick can only meet the full data.
+
+    #: quiet time after the last stand-in frame before the real draw
+    SETTLE_MS = 180
+    #: paint the later steps of a run of redraws with thinned curves
+    #: (False = every step gets the full-quality paint, as it always did)
+    DRAFT_FIRST = True
+    #: two redraw requests closer together than this are one run
+    BURST_S = 0.35
+    #: sliders the standing artists can follow without a rebuild
+    FAST_LINE_KEYS = frozenset(("lw", "raw_opacity"))
+    FAST_LEGEND_KEYS = frozenset(("legend_alpha", "legend_bw",
+                                  "legend_edge_alpha"))
+    #: answer loc="best" through plotfast.best_legend_offset (False =
+    #: matplotlib's own search every time)
+    FAST_LEGEND_BEST = True
+    #: resize: the figure is repainted at its new size once no Configure
+    #: (canvas or window) has come for a quiet time. The quiet time is
+    #: RESIZE_STEP_FACTOR x the longest of the last few steps of a window
+    #: drag, kept between RESIZE_SETTLE_MS and RESIZE_MAX_MS; a gap of
+    #: RESIZE_MAX_MS or more starts a new gesture.
+    RESIZE_SETTLE_MS = 90
+    RESIZE_STEP_FACTOR = 1.5
+    RESIZE_MAX_MS = 600
+
+    def _redraw_idle(self):
+        """The coalesced redraw request, taken on the next idle cycle.
+
+        This is the one place that chooses between a stand-in frame and
+        the full rebuild. plotfast.plan_redraw is told which controls
+        moved since the last rebuild; it answers 'fast' only when every
+        one of them has a rule that says the standing artists can follow.
+        Anything else, and any failure on the way, is the full rebuild."""
+        if getattr(self, "_drawing", False):
+            # asked for while a pass is still adding artists: this booking
+            # is spent, and the pass books the next one when it is done
+            self._redraw_after = None
+            self._redraw_again = True
+            return
+        plan = None
+        try:
+            plan = self._fast_plan()
+            if plan.fast:
+                if self._fast_frame(plan):
+                    self._redraw_after = None
+                    self._last_plan = plan
+                    return
+                plan = plotfast.Plan(
+                    plotfast.FULL, reason="no stand-in frame for "
+                    + ", ".join(plan.keys))
+        except Exception:
+            plan = None
+        self._last_plan = plan
+        draft = self._in_burst()
+        try:
+            if self.fig_preview.get():
+                draft = False          # the preview reflow paints for itself
+        except Exception:
+            pass
+        self._draft_next = draft
+        try:
+            self._redraw_now()
+        finally:
+            self._draft_next = False
+            self._step_at = time.perf_counter()
+
+    def _in_burst(self):
+        """True when the last redraw step ended a moment ago: a drag, a
+        held key or a spinning wheel is under way, and this step will be
+        replaced by the next one before anyone can study it."""
+        if not self.DRAFT_FIRST:
+            return False
+        last = getattr(self, "_step_at", None)
+        return (last is not None
+                and (time.perf_counter() - last) < self.BURST_S)
+
+    def _fast_snapshot(self):
+        """Every control the figure is drawn from, as plain values.
+
+        The same list the undo snapshot keeps (registry, smoothing, trace
+        ticks, per-trace overrides), with the selection, the theme and the
+        identity of the loaded data riding along. The X/Y position boxes
+        of an unpinned legend, title or colorbar are left out: there they
+        are READOUTS the program writes a moment after each draw, not
+        controls. A request that changes nothing listed here came from
+        something the snapshot cannot see, and plan_redraw sends that to
+        the full rebuild."""
+        try:
+            readout = set()
+            for xv, yv, _ex, _ey, pin in getattr(self, "_xy_entries",
+                                                 {}).values():
+                if not pin.get():
+                    readout.add(id(xv))
+                    readout.add(id(yv))
+            snap = {k: v.get() for k, v in self._preset_registry().items()
+                    if id(v) not in readout}
+            snap["_smooth"] = dict(self.smooth_params)
+            snap["_traces"] = {k: v.get() for k, v in self.trace_vars.items()}
+            snap["_dvars"] = {k: v.get() for k, v in self.dvars.items()}
+            snap["_sel"] = getattr(self, "_sel_trace", None)
+            snap["_theme"] = self.theme_mode.get()
+            snap["_data"] = (id(self.results), len(self.results or ()))
+        except Exception:
+            return None
+        return snap
+
+    def _fast_rules(self):
+        """Which controls a stand-in frame may follow, and when not."""
+        def lines(old, new, cur, ctx):
+            if not ctx.get("tracks"):
+                return "no trace lines registered"
+            if ctx.get("lw_extra"):
+                return "another artist follows the line width"
+            float(new)                     # a half-typed number: rebuild
+            return None
+
+        def raw(old, new, cur, ctx):
+            if not ctx.get("raw"):
+                return "no raw curves on screen"
+            if not (float(old) > 0 and float(new) > 0):
+                return "the raw curves appear or vanish"
+            return None
+
+        def box(old, new, cur, ctx):
+            if not ctx.get("legend"):
+                return "no legend on screen"
+            float(new)
+            return None
+
+        def edge(old, new, cur, ctx):
+            if ctx.get("colorbar"):
+                return "the colorbar outline follows the same slider"
+            return box(old, new, cur, ctx)
+
+        return {"lw": lines, "raw_opacity": raw, "legend_alpha": box,
+                "legend_bw": edge, "legend_edge_alpha": edge}
+
+    def _fast_plan(self):
+        ctx = getattr(self, "_fast_ctx", None)
+        prev = getattr(self, "_fast_state", None)
+        if not ctx or prev is None:
+            return plotfast.Plan(plotfast.FULL, reason="no standing figure")
+        cur = self._fast_snapshot()
+        plan = plotfast.plan_redraw(prev, cur, self._fast_rules(), ctx)
+        keys = getattr(self, "_fast_keys", None)
+        if (not plan.fast and keys and cur is not None
+                and getattr(self, "_settle_kind", None) == "rebuild"
+                and getattr(self, "_fast_layer", None) is not None
+                and not plotfast.changed_keys(prev, cur)):
+            # mid-drag, the slider came back to the exact value the run
+            # started from: nothing differs from the last rebuild, but
+            # the screen shows a later step. One more frame of the same
+            # kind puts it right, and the rebuild is still owed.
+            plan = plotfast.Plan(plotfast.FAST, keys=keys)
+        return plan
+
+    def _fast_note(self, tracks, lw_extra=False):
+        """Called by the overlay draw: these are the trace artists a
+        stand-in frame may restyle. tracks: (record, line, raw line or
+        None, smoothed, D-styled, selected)."""
+        self._fast_tracks = (list(tracks), bool(lw_extra))
+
+    def _fast_arm(self):
+        """After a full rebuild: say whether this figure can take stand-in
+        frames, and remember the controls it was drawn from."""
+        self._fast_ctx = None
+        self._fast_state = None
+        noted = getattr(self, "_fast_tracks", None)
+        self._fast_tracks = None
+        if not noted or not noted[0]:
+            return
+        try:
+            ax = self.ax
+            if getattr(ax, "name", "") == "3d":
+                return
+            # The one extra axes a stand-in frame knows about is the
+            # colorbar. An inset repeats every trace at its own width and
+            # a right-hand axis draws over the traces, so with either the
+            # answer is the full rebuild. A second x scale on top is only
+            # ticks and is kept as part of the still picture.
+            cbar = None
+            others = [x for x in self.fig.axes if x is not ax]
+            if others:
+                cb = getattr(self, "_last_cbar", None)
+                if len(others) != 1 or cb is None or others[0] is not cb.ax:
+                    return
+                cbar = cb
+            for kid in ax.child_axes:
+                if type(kid).__name__ != "SecondaryAxis":
+                    return
+            tracks, lw_extra = noted
+            moving, raws = [], []
+            for _r, line, raw, _sm, _bi, _sel in tracks:
+                for ln in (raw, line):
+                    if ln is None:
+                        continue
+                    moving.append(ln)
+                    if ln is raw:
+                        raws.append(ln)
+                    tw = getattr(ln, "_sparta_bi", None)
+                    if tw is not None:
+                        moving.append(tw)
+                        if ln is raw:
+                            raws.append(tw)
+            kids = set(ax.get_children())
+            if not moving or any(ln not in kids for ln in moving):
+                return
+            state = self._fast_snapshot()
+            if state is None:
+                return
+            self._fast_state = state
+            self._fast_ctx = {
+                "ok": True, "tracks": tracks, "moving": moving,
+                "raws": raws, "lw_extra": lw_extra, "raw": bool(raws),
+                "legend": ax.get_legend() is not None,
+                "colorbar": cbar is not None}
+        except Exception:
+            self._fast_ctx = None
+            self._fast_state = None
+
+    def _fast_restyle(self, line, kw, bi, extra):
+        """One trace artist (and its bicolor overlay) from line kwargs,
+        the way _plot_branch would have made it."""
+        pair = self._bicolor_split(kw) if bi else None
+        base = pair[0] if pair else kw
+        line.set_linewidth(float(base["lw"]) + extra)
+        if "alpha" in base:
+            line.set_alpha(base["alpha"])
+        tw = getattr(line, "_sparta_bi", None)
+        if pair is not None and tw is not None:
+            over = pair[1]
+            tw.set_linewidth(float(over["lw"]) + extra)
+            tw.set_linestyle(over["ls"])
+            tw.set_alpha(over.get("alpha", 1.0))
+
+    def _fast_apply_lines(self):
+        """Line width and raw opacity, written onto the standing trace
+        artists. The numbers come from the same helpers _draw_overlay
+        calls, so a stand-in frame and the rebuild that follows it agree
+        (tests/test_perf.py holds the two side by side)."""
+        lw = float(self.lw.get())
+        ra = float(self.raw_opacity.get())
+        for r, line, raw, smooth, bi, sel in self._fast_ctx["tracks"]:
+            lkw = self._trace_line_kw(r, lw)
+            if raw is not None:
+                rkw = dict(lkw, alpha=ra)
+                rkw.pop("marker", None)
+                rkw.pop("markersize", None)
+                self._fast_restyle(raw, rkw, bi, 0.0)
+            mkw = dict(lkw, lw=lkw["lw"] * 1.6) if smooth else lkw
+            self._fast_restyle(line, mkw, bi, 1.4 if sel else 0.0)
+
+    def _fast_frame(self, plan):
+        """Put one stand-in frame on screen. False = could not; the
+        caller rebuilds."""
+        ctx = self._fast_ctx
+        keys = set(plan.keys)
+        on_lines = bool(keys & self.FAST_LINE_KEYS)
+        on_legend = bool(keys & self.FAST_LEGEND_KEYS)
+        if keys - self.FAST_LINE_KEYS - self.FAST_LEGEND_KEYS:
+            return False
+        # the legend is part of the kept picture while the lines move and
+        # the other way round, so one run of frames follows one group
+        if on_lines and on_legend:
+            return False
+        if on_legend:
+            kind = "legend"
+        elif keys == {"raw_opacity"}:
+            kind = "raw"               # only the faded curves repaint
+        else:
+            kind = "lines"
+        layer = getattr(self, "_fast_layer", None)
+        if (layer is not None and getattr(self, "_fast_layer_kind", None)
+                != kind):
+            return False               # the kept picture is of another group
+        try:
+            if on_lines:
+                self._fast_apply_lines()
+                moving = ctx["raws"] if kind == "raw" else ctx["moving"]
+            else:
+                leg = self.ax.get_legend()
+                if leg is None:
+                    return False
+                self._style_legend_frame(leg)
+                moving = [leg]
+            if (layer is None or not layer.valid()
+                    or getattr(self, "_fast_layer_serial", None)
+                    != getattr(self, "_draw_serial", 0)):
+                # no kept picture yet, or the canvas was repainted (a
+                # resize, a zoom) since it was taken
+                layer = plotfast.BlitLayer(self.canvas, self.fig, self.ax,
+                                           moving)
+                if not layer.capture():
+                    return False
+                self._fast_layer = layer
+                self._fast_layer_kind = kind
+                self._fast_layer_serial = getattr(self, "_draw_serial", 0)
+            t0 = time.perf_counter()
+            layer.frame(px=getattr(self, "_fast_px", 1.0))
+            self._fast_pace(time.perf_counter() - t0, 0.040, 0.018)
+            self._fast_frames = getattr(self, "_fast_frames", 0) + 1
+            self._fast_keys = tuple(plan.keys)
+        except Exception:
+            self._fast_layer = None
+            return False
+        self._settle_arm("rebuild")
+        return True
+
+    def _fast_pace(self, dt, slow, quick):
+        """Hold the frame rate of a drag on a slow machine: widen the
+        pixel columns the curves are thinned to when a frame ran long,
+        narrow them again when there is time to spare."""
+        px = getattr(self, "_fast_px", 1.0)
+        if dt > slow:
+            px = min(4.0, px * 1.5)
+        elif dt < quick:
+            px = max(1.0, px / 1.5)
+        self._fast_px = px
+
+    def _settle_cancel(self):
+        job = getattr(self, "_settle_after", None)
+        self._settle_after = None
+        self._settle_kind = None
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+
+    def _settle_arm(self, kind):
+        """Book the real draw that ends a run of stand-in frames. Each new
+        frame pushes it back, so it runs once, when the hand stops. A
+        rebuild that is owed stays owed: a thinned frame arriving after a
+        restyled one must not turn it into a mere repaint."""
+        if getattr(self, "_settle_kind", None) == "rebuild":
+            kind = "rebuild"
+        self._settle_cancel()
+        self._settle_kind = kind
+        try:
+            self._settle_after = self.root.after(self.SETTLE_MS,
+                                                 self._settle_now)
+        except Exception:
+            self._settle_now()
+
+    def _settle_now(self):
+        """The real draw. 'rebuild' is the full redraw the old path ran
+        for every step; 'paint' redraws standing artists at full quality
+        after a thinned frame."""
+        kind = getattr(self, "_settle_kind", None)
+        self._settle_cancel()
+        if kind == "rebuild":
+            self._redraw_now()
+        elif kind == "paint":
+            # skipped when something already repainted the canvas in full
+            # since the thinned frame went up
+            if (getattr(self, "_draft_serial", None)
+                    == getattr(self, "_draw_serial", 0)):
+                try:
+                    self.canvas.draw_idle()
+                except Exception:
+                    pass
+
+    def _settle_flush(self):
+        """Before anything reads the figure (save, copy): if a rebuild is
+        still owed, run it now, so every artist matches the controls. A
+        thinned frame owes only a repaint of the screen; the artists it
+        drew from already hold the full data again."""
+        if getattr(self, "_settle_kind", None) == "rebuild":
+            self._settle_now()
+
+    def _draft_cancel(self):
+        job = getattr(self, "_draft_after", None)
+        self._draft_after = None
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+
+    def _draft_request(self):
+        """Ask for a thinned frame on the next idle cycle, with the
+        full-quality paint to follow when the run of steps stops."""
+        if getattr(self, "_draft_after", None):
+            return
+        try:
+            self._draft_after = self.root.after_idle(self._draft_paint)
+        except Exception:
+            self.canvas.draw_idle()
+
+    def _draft_paint(self):
+        self._draft_after = None
+        if getattr(self, "_drawing", False):
+            return                     # a rebuild is under way and paints
+        try:
+            lines = plotfast.heavy_lines(self.fig)
+            if not lines:
+                self.canvas.draw_idle()    # nothing to thin: the old paint
+                return
+            # a loc="best" legend settles where it sits from the FULL
+            # curves, before they are thinned for this frame
+            plotfast.pin_legends(self.fig, self.canvas.get_renderer())
+            t0 = time.perf_counter()
+            self._drafting = True
+            try:
+                with plotfast.draft_lines(
+                        lines, px=getattr(self, "_fast_px", 1.0),
+                        per_column=2) as n:
+                    self.canvas.draw()
+            finally:
+                self._drafting = False
+            self._fast_pace(time.perf_counter() - t0, 0.075, 0.045)
+            if n:
+                self._draft_frames = getattr(self, "_draft_frames", 0) + 1
+                self._draft_serial = getattr(self, "_draw_serial", 0)
+                self._settle_arm("paint")
+        except Exception:
+            try:
+                self.canvas.draw_idle()
+            except Exception:
+                pass
+
+    def _paint_idle(self):
+        """The paint that ends a 2D rebuild. A rebuild asked for directly
+        (_redraw_now), and the first of a run through the coalesced
+        route, paint at full quality, as they always did; the later
+        steps of a run show the thinned frame."""
+        if getattr(self, "_draft_next", False):
+            self._draft_request()
+        else:
+            self.canvas.draw_idle()
+
+    def _view_changed(self):
+        """An in-place view change (limits moved, nothing rebuilt): the
+        full paint for one step, thinned frames for a run of them."""
+        if self._in_burst():
+            self._draft_request()
+        else:
+            self.canvas.draw_idle()
+        self._step_at = time.perf_counter()
+
+    def _zoom_box_frame(self, dz):
+        """The drag-zoom rectangle, drawn over the picture already on
+        screen instead of repainting the whole figure per mouse move."""
+        try:
+            layer = dz.get("layer")
+            serial = getattr(self, "_draw_serial", 0)
+            if (layer is None or not layer.valid()
+                    or dz.get("serial") != serial):
+                layer = plotfast.BlitLayer(self.canvas, self.fig, self.ax,
+                                           [dz["rect"]])
+                layer.capture_screen()
+                dz["layer"] = layer
+                dz["serial"] = serial
+            layer.frame()
+        except Exception:
+            self.canvas.draw_idle()
+
+    def _zoom_box_clear(self, dz):
+        """A drag that ended without a zoom: take the box off again. The
+        picture under it was kept, so it goes back as it was."""
+        try:
+            layer = dz.get("layer")
+            if (layer is not None and layer.valid()
+                    and dz.get("serial") == getattr(self, "_draw_serial", 0)):
+                self.canvas.restore_region(layer.background)
+                self.canvas.blit()
+                return
+        except Exception:
+            pass
+        self.canvas.draw_idle()
+
+    def _note_full_draw(self, event=None):
+        """draw_event hook: the canvas was just redrawn whole. Kept
+        pictures (the slider layer, the zoom box layer) are compared
+        against this count and retaken when it has moved."""
+        self._draw_serial = getattr(self, "_draw_serial", 0) + 1
+        # ... and a step of whatever run is under way has just finished
+        # (see _in_burst: the next request is timed from here, so a slow
+        # machine, where one paint outlasts the window, still sees a run)
+        self._step_at = time.perf_counter()
 
     def _draw_cue(self):
         """The one line to show while a draw is about to block the loop.
@@ -17936,6 +18625,15 @@ class App:
             self._redraw_again = True
             return
         self._redraw_after = None
+        # the full rebuild is the real draw: whatever stand-in frame was
+        # on its way, and the kept picture it would have used, are stale
+        self._settle_cancel()
+        self._draft_cancel()
+        self._fast_layer = None
+        self._fast_keys = None
+        self._fast_ctx = None
+        self._fast_state = None
+        self._fast_tracks = None
         if not self._fields_healthy():     # self-heal stale theme styles
             try:
                 self._logline("! field styles were stale -- repinned")
@@ -17963,7 +18661,11 @@ class App:
             if getattr(self, "fig_preview", None) is not None \
                     and self.fig_preview.get():
                 self._autofit_legend()   # WYSIWYG previews the export reflow
+            else:
+                self._fast_arm()
         except Exception as e:
+            self._fast_ctx = None
+            self._fast_state = None
             self._report_error("Plot error", e)
         finally:
             self._drawing = False
@@ -18308,7 +19010,7 @@ class App:
             self.fig.tight_layout()
         self._sync_limit_boxes()
         self._sync_tick_boxes(self.ax, False)
-        self.canvas.draw_idle()
+        self._paint_idle()
 
     def _toast(self, text, anchor=None):
         """Small self-fading confirmation chip (D4): near the anchor widget
@@ -19167,6 +19869,10 @@ class App:
 
         entries = []
         self._pick_map = {}
+        # what a slider drag may restyle in place of a rebuild (see
+        # _fast_apply_lines, which mirrors the styling below line for line)
+        _tracks = []
+        _lw_extra = False
         _basis = self._color_basis(shown)      # P9: once, not once per trace
         for rank, r in enumerate(shown):
             color = self._trace_color(r, cmap_name, shown, _basis)
@@ -19175,14 +19881,17 @@ class App:
             off = rank * step if stacked else 0.0
             y = self._ychan(r, chan, qmap) + off
             _bi = self._is_d(r)
-            if is_abs and self.show_smooth.get():
+            _raw = None
+            _sm = bool(is_abs and self.show_smooth.get())
+            if _sm:
                 ra = float(self.raw_opacity.get())
                 if ra > 0:
                     # the faded raw curve under a smoothed one takes the raw
                     # opacity, not the branch's own
                     _rkw = dict(lkw, alpha=ra)
                     _rkw.pop("marker", None); _rkw.pop("markersize", None)
-                    self._plot_branch((x, y), dict(_rkw, color=color), _bi)
+                    _raw = self._plot_branch((x, y), dict(_rkw, color=color),
+                                             _bi)
                 line = self._plot_branch(
                     (x, self._smoothed(r) + off),
                     dict(lkw, color=color, lw=lkw["lw"] * 1.6), _bi)
@@ -19190,7 +19899,8 @@ class App:
                 line = self._plot_branch((x, y), dict(lkw, color=color), _bi)
             line.set_picker(3)
             self._pick_map[line] = r["label"]
-            if getattr(self, "_sel_trace", None) == r["label"]:
+            _sel = getattr(self, "_sel_trace", None) == r["label"]
+            if _sel:
                 line.set_linewidth(line.get_linewidth() + 1.4)
                 line.set_zorder(5)
                 _twin = getattr(line, "_sparta_bi", None)
@@ -19203,6 +19913,8 @@ class App:
                 self.ax.plot(x, np.asarray(r["absorbance"], float) + off,
                              color="#909090", lw=max(0.8, lw * 0.9),
                              ls="--", alpha=0.8, zorder=1.5)
+                _lw_extra = True
+            _tracks.append((r, line, _raw, _sm, _bi, _sel))
             entries.append((line, r["pressure_val"], self._branch_of(r), r))
             if stacked and self.wf_label.get():
                 xs = x[np.isfinite(x)]
@@ -19215,6 +19927,7 @@ class App:
                                  color=color)
         self._legend_or_colorbar(entries, cmap_name, pmin, pmax,
                                  ScalarMappable, Normalize)
+        self._fast_note(_tracks, _lw_extra)
 
     # how many interpolated 3D sheets to keep: enough to flip between a
     # couple of looks without rebuilding, small enough to stay cheap
@@ -22805,6 +23518,7 @@ class App:
             if (v is not None and v.get() and f not in fmts
                     and not (f == "tif" and fmts[0] == "tiff")):
                 fmts.append(f)
+        self._settle_flush()        # a save never meets a stand-in frame
         old = self.fig.get_size_inches()
         try:
             self.fig.set_size_inches(float(self.fig_w.get()),
@@ -23621,6 +24335,7 @@ class App:
             self._warn("Copy figure",
                        "Load data first (pick folders and Run).")
             return
+        self._settle_flush()        # a copy never meets a stand-in frame
         try:
             old = self.fig.get_size_inches()
             try:

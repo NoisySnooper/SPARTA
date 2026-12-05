@@ -83,7 +83,11 @@ def quiesce(a):
 
     ``_redraw`` coalesces onto ``after_idle`` and ``_redraw_now`` arms a
     450 ms undo snapshot; left alone, the next ``update()`` -- in any test --
-    pays for a full replot it never asked for."""
+    pays for a full replot it never asked for.  The draw path books two
+    more for itself: the thinned frame a run of rebuilds paints and the settle
+    draw that follows a stand-in frame (``_draft_after`` / ``_settle_after``).
+    Both go through the App's own cancel calls, which also clear what kind
+    of settle was owed."""
     for attr in ("_redraw_after", "_snap_after"):
         job = getattr(a, attr, None)
         if job:
@@ -92,6 +96,11 @@ def quiesce(a):
             except Exception:
                 pass
             setattr(a, attr, None)
+    for name in ("_settle_cancel", "_draft_cancel"):
+        try:
+            getattr(a, name)()
+        except Exception:
+            pass
     try:
         a._cancel_auto_rescan()
     except Exception:
@@ -134,6 +143,10 @@ def reset_app(a):
     re-set (writing ``theme_mode`` alone costs ~1.9 s)."""
     close_toplevels()
     quiesce(a)
+    # the standing figure belongs to the test that drew it: the next test
+    # starts with nothing a slider could restyle in place of a rebuild
+    for _name in ("_fast_ctx", "_fast_state", "_fast_layer"):
+        setattr(a, _name, None)
     # T2: the two formula refreshes at the end of this function rebuild the
     # formula rows and re-run the Y pickers, and the NEXT test's update()
     # pays for the relayout they queue.  A test that never touched the
