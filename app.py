@@ -620,11 +620,13 @@ SHORTCUTS_TEXT = (
     "also cancels a divider drag."
 )
 
-# The top bar's Tools menu: the two tool windows, with their keys
+# The top bar's Tools menu: the tool windows, with their keys
 TOOLS_TIP = ("Tool windows: Band fit (Ctrl+B) fits Gaussian, Lorentzian or "
              "pseudo-Voigt bands to the loaded traces; the Pressure "
              "calculator (Ctrl+P) turns a ruby, Sm:YAG, Sm:SrB4O7 or "
-             "diamond Raman reading into a pressure.")
+             "diamond Raman reading into a pressure; the Thermocouple "
+             "converter turns a type S, R or B voltage into a "
+             "temperature.")
 PRESSURE_APPLY_LABEL = "Add to notes"
 PRESSURE_APPLY_TIP = ("Copy 'P +/- sigma GPa' to the clipboard and add one "
                       "dated line (gauge line, scale, temperature if given, "
@@ -3370,7 +3372,7 @@ class App:
         setattr(self, attr, None)
         return None
 
-    # ---- tool windows: Band fit and the Pressure calculator -------------
+    # ---- tool windows: Band fit, Pressure calculator, Thermocouple -----
     def _tools_menu_items(self):
         """Build (do not post) the top bar's Tools menu. Split out from
         _tools_menu so the wiring can be checked without posting a
@@ -3380,6 +3382,8 @@ class App:
                       command=self._open_bandfit)
         m.add_command(label="Pressure calculator…", accelerator="Ctrl+P",
                       command=self._open_pressure_calc)
+        m.add_command(label="Thermocouple converter…",
+                      command=self._open_thermocouple)
         return m
 
     def _tools_menu(self):
@@ -3439,6 +3443,20 @@ class App:
             self._status_note("Pressure calculator could not open: %s"
                               % (e,))
             self._logline("  ! Pressure calculator could not open: %r"
+                          % (e,))
+            return None
+
+    def _open_thermocouple(self, _e=None):
+        """The Thermocouple converter (Tools menu): a type S, R or B
+        voltage to a temperature, which it can hand to the Pressure
+        calculator's ruby temperature."""
+        try:
+            import thermocouple_dialog
+            return thermocouple_dialog.open_thermocouple_converter(self)
+        except Exception as e:
+            self._status_note("Thermocouple converter could not open: %s"
+                              % (e,))
+            self._logline("  ! Thermocouple converter could not open: %r"
                           % (e,))
             return None
 
@@ -5718,7 +5736,7 @@ class App:
         self.redo_btn.pack(side="left")
         Tooltip(self.undo_btn, "Undo the last change (Ctrl+Z).")
         Tooltip(self.redo_btn, "Redo (Ctrl+Y).")
-        # Tools: the two tool windows, first item of the right-hand
+        # Tools: the tool windows, first item of the right-hand
         # cluster. It lives in the Undo frame, so NUKE's slide-left bound
         # (_size_nuke reads that frame's left edge) keeps clear of it.
         # Compact: the same height as Undo / Redo.
@@ -14764,12 +14782,16 @@ class App:
         if d:
             self._load_run_folder(d)
 
-    def _push_recent_run(self, path, results):
-        """Remember a loaded/processed run for the blank-state recent list."""
+    def _push_recent_run(self, path, results, out=None):
+        """Remember a loaded/processed run for the blank-state recent list.
+
+        `path` is what the strip shows (the input folder of a Run, the
+        processed folder of a viewer load); `out` is the folder that holds
+        the run's *_absorbance.csv files, which a click loads."""
         if not path or not results:
             return
         ps = [r["pressure_val"] for r in results]
-        entry = {"path": path, "n": len(results),
+        entry = {"path": path, "out": out or path, "n": len(results),
                  "pmin": round(min(ps), 1), "pmax": round(max(ps), 1)}
         lst = [e for e in self.settings.get("recent_runs", [])
                if e.get("path") != path]
@@ -14807,9 +14829,107 @@ class App:
                            cursor="hand2", padx=6)
             lab.pack(side="left")
             lab.bind("<Button-1>",
-                     lambda ev, p=e.get("path"): self._load_run_folder(p))
+                     lambda ev, p=e.get("path"): self._open_recent_run(p))
             Tooltip(lab, e.get("path", ""))
         bar.pack(side="bottom", fill="x", pady=(0, 2))
+
+    @staticmethod
+    def _holds_absorbance(d):
+        """True when folder d holds at least one *_absorbance.csv (the
+        files Load previous run reads)."""
+        try:
+            names = os.listdir(d)
+        except (OSError, TypeError, ValueError):
+            return False
+        return any(n.lower().endswith("_absorbance.csv")
+                   and not n.lower().endswith("_absorbance_notch.csv")
+                   for n in names)
+
+    def _find_run_output(self, in_dir):
+        """The newest output folder a Run of `in_dir` wrote, found by
+        _dest_folder's naming (<output>/<input name>_absorbance, or with a
+        _YYYYmmdd_HHMM stamp) in the Output folder field, the last output
+        folder and the recent output folders. None when no such folder
+        holds absorbance CSVs."""
+        base = os.path.basename(os.path.normpath(in_dir or ""))
+        if not base:
+            return None
+        pat = re.compile(re.escape(base) + r"_absorbance(_\d{8}_\d{4})?$",
+                         re.I)
+        roots = [self.out_var.get().strip()]
+        if self.last_out_dir:
+            roots.append(os.path.dirname(os.path.normpath(self.last_out_dir)))
+        roots.extend(self.settings.get("recent_out", []) or [])
+        seen, found = set(), []
+        for root in roots:
+            if not root:
+                continue
+            key = os.path.normcase(os.path.normpath(root))
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                names = os.listdir(root)
+            except (OSError, TypeError, ValueError):
+                continue
+            for n in names:
+                d = os.path.join(root, n)
+                if pat.match(n) and os.path.isdir(d) \
+                        and self._holds_absorbance(d):
+                    try:
+                        found.append((os.path.getmtime(d), d))
+                    except OSError:
+                        pass
+        if not found:
+            return None
+        return max(found)[1]
+
+    def _open_recent_run(self, path):
+        """A click on a recent run: always ends with that run on screen,
+        never with a box. Tries, in order, the run's output folder, the
+        entry's own folder, an output found by the program's naming, and
+        a fresh Run of the input folder; a folder that is gone is dropped
+        from the list with one status note. Returns what it did:
+        "loaded", "found", "run", "dropped" or None (busy)."""
+        if not path or self._run_busy():
+            return None
+        lst = self.settings.get("recent_runs", [])
+        entry = None
+        for e in lst:
+            if e.get("path") == path:
+                entry = e
+                break
+        if entry is None:
+            entry = {"path": path}
+        out = entry.get("out")
+        for d in (out, path):
+            if d and self._holds_absorbance(d):
+                self._recent_reopen = {"path": path, "out": d}
+                self._load_run_folder(d)
+                return "loaded"
+        if os.path.isdir(path):
+            found = self._find_run_output(path)
+            if found:
+                entry["out"] = found
+                self._save_settings()
+                self._recent_reopen = {"path": path, "out": found}
+                self._load_run_folder(found)
+                return "found"
+            self.in_var.set(path)
+            msg = ("The processed files of %s were not found; running the "
+                   "folder again." % os.path.basename(os.path.normpath(path)))
+            self._status_note(msg)
+            self._logline(msg)
+            self._run()
+            return "run"
+        self.settings["recent_runs"] = [e for e in lst
+                                        if e.get("path") != path]
+        self._save_settings()
+        msg = "Recent run not found: %s" % path
+        self._status_note(msg)
+        self._logline(msg)
+        self._render_recent_bar()
+        return "dropped"
 
     def _load_run_folder(self, d):
         """Load a finished run folder (viewer mode) into the active tab.
@@ -16117,6 +16237,7 @@ class App:
         self._run_after = self.root.after(40, self._poll_run)
 
     def _finish_run_error(self, exc):
+        self._recent_reopen = None
         self._run_queue = None
         messagebox.showerror("Run failed", str(exc))
         self._set_run_state("Failed", "#c0392b")
@@ -16282,7 +16403,18 @@ class App:
                     base = os.path.basename(os.path.normpath(src))
                     if base:
                         self.sessions[self.active]["name"] = base[:40]
-            self._push_recent_run(self.in_var.get() or dest, results)
+            # the strip names the input folder and loads the folder that
+            # holds the CSVs; reopening an entry keeps its own path
+            reo = getattr(self, "_recent_reopen", None)
+            self._recent_reopen = None
+            if reo and os.path.normcase(os.path.normpath(reo["out"])) \
+                    == os.path.normcase(os.path.normpath(dest)):
+                rpath, rout = reo["path"], reo["out"]
+            else:
+                rpath = self.in_var.get() or dest
+                rout = (dest if wrote_reduction is not False
+                        else (self.in_var.get() or dest))
+            self._push_recent_run(rpath, results, out=rout)
             self._sync_tabs()
             self._refresh_drawer()
             self._update_status()   # reflect the freshly auto-named tab

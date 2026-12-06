@@ -1,8 +1,9 @@
 """Tool windows and the small Compare & quality follow-ups.
 
   * Tools menu (top bar) and Ctrl+B / Ctrl+P open Band fit and the
-    Pressure calculator, once each; Band fit with nothing loaded says so
-    on the status line and opens nothing;
+    Pressure calculator, once each, and the menu opens the Thermocouple
+    converter; Band fit with nothing loaded says so on the status line
+    and opens nothing;
   * the calculator's Apply copies 'P +/- sigma GPa', adds one dated line
     to the folder notes and changes no trace's pressure;
   * Export note, the repeat-spread label, the disabled-state reason and
@@ -70,8 +71,9 @@ def test_shortcuts_and_menu(a):
                   for i in range(m.index("end") + 1)]
     finally:
         m.destroy()
-    assert labels == ["Band fit…", "Pressure calculator…"]
-    assert accels == ["Ctrl+B", "Ctrl+P"]
+    assert labels == ["Band fit…", "Pressure calculator…",
+                      "Thermocouple converter…"]
+    assert accels == ["Ctrl+B", "Ctrl+P", ""]
     assert a._tools_btn.winfo_exists()
     # first item of the right-hand cluster (the Undo frame NUKE keeps clear
     # of); the brand side gains nothing
@@ -118,6 +120,32 @@ def test_pressure_calc_opens_once(a):
     finally:
         c1.close()
     assert a._pressure_calc is None
+
+
+def test_thermocouple_menu_entry_opens_the_converter_once(a):
+    """Tools > 'Thermocouple converter...' opens the converter; a second
+    request raises the same window."""
+    m = a._tools_menu_items()
+    try:
+        labels = [m.entrycget(i, "label") for i in range(m.index("end") + 1)]
+        i = labels.index("Thermocouple converter…")
+        assert i == labels.index("Pressure calculator…") + 1
+        with offscreen(a):
+            m.invoke(i)
+            c1 = a._thermo_conv
+            c2 = a._open_thermocouple()
+    finally:
+        m.destroy()
+    try:
+        assert c1 is not None and c1 is c2
+        assert c1.win.title() == "Thermocouple converter"
+        assert sum(1 for t in toplevels()
+                   if t.title() == "Thermocouple converter") == 1
+        assert "Thermocouple" in app.TOOLS_TIP
+    finally:
+        c1.close()
+    assert a._thermo_conv is None
+    a._thermo_last = None
 
 
 def test_pressure_apply_writes_notes_and_clipboard(a, tmp_path, notes_off):

@@ -116,7 +116,8 @@ CONVERT A GAUGE READING TO PRESSURE
   4. Set the zero-pressure row to your own sample at ambient pressure.
   5. Ruby only: type the sample temperature after 'at' when the
      zero-pressure line was measured at another temperature, and that
-     temperature on the zero-pressure row (298 K by default).
+     temperature on the zero-pressure row (298 K by default). The
+     Thermocouple converter can fill the sample temperature.
      T correction picks Ragan et al. 1992 (15 to 600 K, any scale) or
      Rekhi et al. 1999 as GSECARS applies it (Dewaele or Mao scales
      above 298 K).
@@ -126,3 +127,22 @@ CONVERT A GAUGE READING TO PRESSURE
   8. 'Add to notes' (Alt+A or Enter) copies 'P +/- sigma GPa', adds
      a dated line to the folder notes and closes. No trace changes.
   The gauge set follows the GSECARS online calculator.
+
+
+CONVERT A THERMOCOUPLE VOLTAGE
+
+  1. Tools > 'Thermocouple converter...'.
+  2. Pick the Type: S (Pt-10% Rh / Pt), R (Pt-13% Rh / Pt) or B
+     (Pt-30% Rh / Pt-6% Rh).
+  3. Type the Cold junction temperature in C (0 by default; the
+     correction is valid up to 250 C) and the measured Voltage in mV.
+  4. Read T in C and K under Result, with the stated error of the
+     NIST ITS-90 polynomial used. The line below gives the total
+     voltage and the range of that polynomial; a note appears when
+     the voltage is outside the fitted range, or a type B result is
+     below about 90 C, where type B does not work.
+  5. Copy (Alt+C) copies the result line. 'Use in Pressure
+     calculator' closes the converter and opens the Pressure
+     calculator on ruby with T (in K) as the sample temperature.
+  The types and the cold-junction handling follow the GSECARS
+  online calculator.

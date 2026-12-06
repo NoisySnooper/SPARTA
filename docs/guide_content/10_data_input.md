@@ -57,10 +57,12 @@ LEFT PANEL > PROGRESS AND GUIDE / NOTES
 
 TOP BAR > TOOLS
 
-  Control                  What it does
-  Band fit...              fit bands to the loaded traces (Ctrl+B)
-  Pressure calculator...   gauge reading to pressure (Ctrl+P):
-                           ruby, Sm:YAG, Sm:SrB4O7, diamond Raman
+  Control                     What it does
+  Band fit...                 fit bands to the loaded traces (Ctrl+B)
+  Pressure calculator...      gauge reading to pressure (Ctrl+P):
+                              ruby, Sm:YAG, Sm:SrB4O7, diamond Raman
+  Thermocouple converter...   type S, R or B voltage to temperature,
+                              with a cold-junction correction
 
   The Recipes: analysis and figures view has a recipe for each.
     Band fit needs loaded traces. With none, the status line says so.

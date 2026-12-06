@@ -1,7 +1,7 @@
 {
   "schema": "sparta_guide_content/v1",
   "written_for": "SPARTA v1.5.1",
-  "source_of_truth": "app.py, engine.py, formulas.py, smoothing.py, fringe_panel.py, fringe_detect.py, fringe_materials.py, specops.py, cli.py, bandfit.py, bandfit_panel.py, pressure.py, pressure_dialog.py, notes_store.py, splash.py, plotfast.py at commit bfdcff4",
+  "source_of_truth": "app.py, engine.py, formulas.py, smoothing.py, fringe_panel.py, fringe_detect.py, fringe_materials.py, specops.py, cli.py, bandfit.py, bandfit_panel.py, pressure.py, pressure_dialog.py, thermocouple.py, thermocouple_dialog.py, notes_store.py, splash.py, plotfast.py at commit bfdcff4",
   "consumer": "guide_tour.guide_views builds the Guide / notes dropdown from `views` in `dropdown_order`; fringe_panel.guide_text reads 30_fringe_workbench.md for the pane beside the fringe charts",
   "format_contract": {
     "line_width": "wrapped at or under 72 characters",
