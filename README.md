@@ -180,8 +180,10 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
   angle; Reverse colormap reverses the colorbar; the 3D shape sheet
   takes each trace's own color; 3D shape says when traces share one
   series value; measured traces end at the sheet's edges; typed axis
-  labels follow their quantity between 2D and 3D; the printed solid's
-  series axis is linear in the series value;
+  labels follow their quantity between 2D and 3D; the 3D colorbar stays
+  whole on a narrow window; 3D tick labels no longer sit on each other at
+  any camera; the printed solid's series axis is linear in the series
+  value;
   the settings file is now `.sparta_settings.json`, copied once from the
   old name.
 - **v1.5.0**: one defringe pipeline, from Matthew R. Diamond's program, for

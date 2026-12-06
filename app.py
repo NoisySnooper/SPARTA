@@ -20673,6 +20673,7 @@ class App:
             self.fig.subplots_adjust(left=_m[0], right=_m[1],
                                      top=_m[2], bottom=_m[3])
             self._text_weight_pass()
+            self._wf3d_cbar_fit(_m)
             self._draw_footnote()
             self._sync_limit_boxes()
             self._sync_tick_boxes(self.ax, True)
@@ -21601,6 +21602,208 @@ class App:
                 return _draw(*args, **kwargs)
             ax.draw = draw
         hooks[name] = fn
+
+    # Two tick labels of a 3D axis are clear when their boxes are this far
+    # apart vertically (points) or WF3D_TICK_GAP_X apart horizontally. A
+    # text box carries the font's leading, so a small vertical gap reads as
+    # space between stacked lines; at 1 pt a 436 px canvas kept only 2 of 7
+    # pressure labels.
+    WF3D_TICK_GAP_Y = 0.5
+    # horizontal gap, as a fraction of the larger font size of the pair:
+    # numbers on one line closer than about a quarter of the font size read
+    # as one number ("600700")
+    WF3D_TICK_GAP_X = 0.35
+
+    @staticmethod
+    def _wf3d_thin_pick(boxes, locs, sizes, gap_y, gap_x):
+        """Which of one 3D axis' tick labels to draw, as indices.
+
+        boxes are the labels' pixel boxes (x0, y0, x1, y1), locs their tick
+        locations and sizes their font sizes in pixels, all in tick order.
+        Two labels are clear when their boxes are at least gap_y pixels
+        apart vertically, or gap_x times the larger font size apart
+        horizontally.
+        Evenly spaced locations keep every k-th label from the first, for
+        the smallest k at which all kept labels are clear. Other locations
+        keep the first label, then each next one clear of every kept one;
+        when the last is not kept but clears all kept labels except the one
+        kept last, it takes that one's place. Two or more labels with fewer
+        than two kept is an axis seen end on: none is kept."""
+        n = len(boxes)
+
+        def clear(i, j):
+            p, q = boxes[i], boxes[j]
+            gx = max(p[0], q[0]) - min(p[2], q[2])
+            gy = max(p[1], q[1]) - min(p[3], q[3])
+            return gy >= gap_y or gx >= gap_x * max(sizes[i], sizes[j])
+
+        even = False
+        if n >= 3:
+            d = [float(locs[i + 1]) - float(locs[i]) for i in range(n - 1)]
+            span = abs(float(locs[-1]) - float(locs[0]))
+            tol = 1e-6 * abs(d[0]) + 1e-9 * max(1.0, span)
+            even = d[0] != 0 and all(abs(x - d[0]) <= tol for x in d)
+        if even:
+            keep = []
+            for k in range(1, n):
+                cand = list(range(0, n, k))
+                if len(cand) < 2:
+                    break
+                if all(clear(cand[i], cand[j]) for i in range(len(cand))
+                       for j in range(i + 1, len(cand))):
+                    keep = cand
+                    break
+        else:
+            keep = []
+            for i in range(n):
+                if all(clear(i, k) for k in keep):
+                    keep.append(i)
+            if len(keep) >= 2 and keep[-1] != n - 1:
+                rest = keep[:-1]
+                if all(clear(n - 1, k) for k in rest):
+                    keep = rest + [n - 1]
+        if n >= 2 and len(keep) < 2:
+            return []
+        return keep
+
+    def _wf3d_tick_thinning(self, ax):
+        """Keep the tick labels of each 3D axis of ax off each other.
+
+        Matplotlib places a 3D axis' tick labels while it draws the axis,
+        from the live camera, with no overlap rule, so close series values
+        and an axis seen end on pile their labels up. Each axis' draw is
+        wrapped once: the labels are held back while the axis draws its
+        line and tick marks, measured where that draw put them, and only
+        the ones _wf3d_thin_pick keeps are drawn. The rest are hidden until
+        the next draw, which starts from every label again. Tick marks
+        always draw; on any failure every label draws."""
+        from matplotlib.text import Text
+        gap_y, gap_x = self.WF3D_TICK_GAP_Y, self.WF3D_TICK_GAP_X
+        pick = self._wf3d_thin_pick
+
+        def _wrap(axis):
+            held = []
+            live = [False]
+
+            def _hold(lab):
+                def draw(renderer, *a, **k):
+                    if live[0]:
+                        held.append(lab)
+                        return None
+                    return Text.draw(lab, renderer, *a, **k)
+                return draw
+
+            def _finish(renderer):
+                labs, seen = [], set()
+                for lab in held:
+                    if id(lab) not in seen:
+                        seen.add(id(lab))
+                        labs.append(lab)
+                hide = []
+                try:
+                    loc = {}
+                    for t in axis.majorTicks:
+                        loc[id(t.label1)] = float(t.get_loc())
+                    txt = [lab for lab in labs if lab.get_visible()
+                           and lab.get_text().strip()]
+                    txt.sort(key=lambda lab: loc.get(id(lab), 0.0))
+                    boxes, locs, sizes = [], [], []
+                    for lab in txt:
+                        bb = lab.get_window_extent(renderer)
+                        boxes.append((bb.x0, bb.y0, bb.x1, bb.y1))
+                        locs.append(loc.get(id(lab), 0.0))
+                        sizes.append(renderer.points_to_pixels(
+                            lab.get_fontsize()))
+                    keep = set(pick(boxes, locs, sizes,
+                                    renderer.points_to_pixels(gap_y), gap_x))
+                    hide = [lab for i, lab in enumerate(txt)
+                            if i not in keep]
+                except Exception:
+                    hide = []
+                for lab in hide:
+                    lab.set_visible(False)
+                    lab._sparta_thinned = True
+                for lab in labs:
+                    Text.draw(lab, renderer)
+
+            _draw = axis.draw
+
+            def draw(renderer, *a, **k):
+                try:
+                    for t in axis.get_major_ticks():
+                        lab = t.label1
+                        if getattr(lab, "_sparta_thinned", None) is None:
+                            lab.draw = _hold(lab)
+                        elif lab._sparta_thinned and not lab.get_visible():
+                            lab.set_visible(True)
+                        lab._sparta_thinned = False
+                except Exception:
+                    return _draw(renderer, *a, **k)
+                del held[:]
+                live[0] = True
+                try:
+                    out = _draw(renderer, *a, **k)
+                finally:
+                    live[0] = False
+                    _finish(renderer)
+                    del held[:]
+                return out
+            axis.draw = draw
+            axis._sparta_thin = True
+
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            if not getattr(axis, "_sparta_thin", False):
+                _wrap(axis)
+
+    def _wf3d_cbar_fit(self, m):
+        """Hold a 3D colour bar whole inside a narrow canvas.
+
+        The bar sits in a fixed figure-fraction rect, but its tick labels
+        and title are a fixed number of points wide, so on a narrow canvas
+        they cross the figure edge. Measured on the drawn ink, the bar is
+        moved inward by its overflow plus a small pad, and the 3D axes
+        margin on the bar's side by the same amount, so the scene keeps its
+        distance from it. A bar that fits, and one placed by hand, is left
+        exactly where it is. m is (left, right, top, bottom) as given to
+        subplots_adjust."""
+        loc = getattr(self, "_wf3d_cbar_loc", None)
+        cb = getattr(self, "_last_cbar", None)
+        if loc is None or cb is None or self._xy_custom("cbar"):
+            return
+        try:
+            cax = cb.ax
+            if cax.figure is not self.fig:
+                return
+            rend = self.fig.canvas.get_renderer()
+            W, H = self.fig.bbox.width, self.fig.bbox.height
+            tb = cax.get_tightbbox(rend)
+            pad = 3.0
+            dx = dy = 0.0
+            if tb.x1 > W - pad:
+                dx = (W - pad) - tb.x1
+            elif tb.x0 < pad:
+                dx = pad - tb.x0
+            if tb.y1 > H - pad:
+                dy = (H - pad) - tb.y1
+            elif tb.y0 < pad:
+                dy = pad - tb.y0
+            if not dx and not dy:
+                return
+            p = cax.get_position()
+            cax.set_position([p.x0 + dx / W, p.y0 + dy / H,
+                              p.width, p.height])
+            l, r, t, b = m
+            if loc == "right":
+                r = min(r, r + dx / W)
+            elif loc == "left":
+                l = max(l, l + dx / W)
+            elif loc == "top":
+                t = min(t, t + dy / H)
+            elif loc == "bottom":
+                b = max(b, b + dy / H)
+            self.fig.subplots_adjust(left=l, right=r, top=t, bottom=b)
+        except Exception:
+            pass
 
     def _wf3d_depth_order_lines(self, ax, items, xmid, zmid):
         """Re-rank the traces-only ridge lines on every draw of ax."""
@@ -22578,6 +22781,7 @@ class App:
         except Exception:
             pass
         self._apply_axis_ticks(self.ax, is3d=True)
+        self._wf3d_on_draw(self.ax, "ticks", self._wf3d_tick_thinning)
         if zlog:
             from matplotlib.ticker import FuncFormatter, MaxNLocator
             self.ax.zaxis.set_major_locator(MaxNLocator(integer=True))

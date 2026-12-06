@@ -1281,3 +1281,217 @@ def test_measured_traces_on_the_sheet_stay_inside_its_x_range(a):
         _put(a, held)
         a._redraw_now()
         quiesce(a)
+
+
+# ------------------------------------------------ colour bar, tick labels ---
+_BAR_RECT = {"right": (0.90, 0.20, None, 0.60),
+             "left": (0.075, 0.20, None, 0.60),
+             "top": (0.28, 0.86, 0.44, None),
+             "bottom": (0.28, 0.10, 0.44, None)}
+_BAR_MARGIN = {"right": (0.04, 0.80, 0.96, 0.06),
+               "left": (0.19, 0.95, 0.96, 0.06),
+               "top": (0.04, 0.95, 0.84, 0.06),
+               "bottom": (0.04, 0.95, 0.96, 0.17)}
+
+
+def _bar_gap(a, loc):
+    """Figure-fraction space between the 3D axes box and the bar."""
+    p = a._last_cbar.ax.get_position()
+    s = a.fig.subplotpars
+    return {"right": p.x0 - s.right, "left": s.left - p.x1,
+            "top": p.y0 - s.top, "bottom": s.bottom - p.y1}[loc]
+
+
+def test_the_3d_colour_bar_stays_inside_a_narrow_canvas(a):
+    """At 436 px the whole bar (bar, ticks, label) is inside the canvas in
+    both 3D modes and every location, with the scene held as far from it as
+    on a wide canvas; on a wide canvas the bar and the margins are the
+    fixed numbers."""
+    _load_series(a, [0.0, 0.5, 2.0, 5.0, 9.0, 20.0, 30.0])
+    held = _hold(a, ("wf_mode", "colorbar_on", "cbar_orient", "legend_on"))
+    old = a.fig.get_size_inches()
+    try:
+        a.colorbar_on.set(True)
+        a.legend_on.set(False)
+        for mode in ("3D ridge", "3D shape"):
+            a.wf_mode.set(mode)
+            for loc in ("right", "left", "top", "bottom"):
+                a.cbar_orient.set(loc)
+                a.fig.set_size_inches(9.36, 8.13)
+                a._redraw_now()
+                quiesce(a)
+                assert a._wf3d_cbar_loc == loc
+                p = a._last_cbar.ax.get_position()
+                want = _BAR_RECT[loc]
+                got = (p.x0, p.y0, p.width, p.height)
+                for w, g in zip(want, got):
+                    if w is not None:
+                        assert abs(w - g) < 1e-9, (mode, loc, got)
+                s = a.fig.subplotpars
+                assert np.allclose((s.left, s.right, s.top, s.bottom),
+                                   _BAR_MARGIN[loc], atol=1e-9), (mode, loc)
+                wide_gap = _bar_gap(a, loc)
+                a.fig.set_size_inches(4.36, 6.5)
+                a._redraw_now()
+                quiesce(a)
+                a.canvas.draw()
+                rend = a.fig.canvas.get_renderer()
+                W, H = a.fig.bbox.width, a.fig.bbox.height
+                tb = a._last_cbar.ax.get_tightbbox(rend)
+                assert (tb.x0 >= 2 and tb.y0 >= 2 and tb.x1 <= W - 2
+                        and tb.y1 <= H - 2), (mode, loc, tb.extents, W, H)
+                assert _bar_gap(a, loc) >= wide_gap - 1e-9, (mode, loc)
+    finally:
+        a.fig.set_size_inches(*old)
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def _drawn_labels(axis):
+    """Pixel boxes of the tick labels as the last draw placed them, the
+    number of tick marks drawn, the label locations and the indices (in
+    location order) of the labels shown. The labels are read off the
+    ticks: get_ticklabels() would move them."""
+    rend = axis.figure.canvas.get_renderer()
+    lo, hi = sorted(axis.get_view_interval())
+    eps = 1e-9 * max(1.0, abs(hi - lo))
+    ticks = [t for t in list(axis.majorTicks)
+             if lo - eps <= t.get_loc() <= hi + eps]
+    marks = sum(int(t.tick1line.get_visible()) for t in ticks)
+    ticks = sorted((t for t in ticks if t.label1.get_text().strip()),
+                   key=lambda t: t.get_loc())
+    out, kept = [], []
+    for i, t in enumerate(ticks):
+        if t.label1.get_visible():
+            out.append((t.label1.get_window_extent(rend),
+                        rend.points_to_pixels(t.label1.get_fontsize())))
+            kept.append(i)
+    return out, marks, [t.get_loc() for t in ticks], kept
+
+
+def _shown_labels(axis):
+    lo, hi = sorted(axis.get_view_interval())
+    eps = 1e-9 * max(1.0, abs(hi - lo))
+    return [t.label1.get_text() for t in list(axis.majorTicks)
+            if lo - eps <= t.get_loc() <= hi + eps
+            and t.label1.get_visible() and t.label1.get_text().strip()]
+
+
+def _ticks_in(axis):
+    lo, hi = sorted(axis.get_view_interval())
+    eps = 1e-9 * max(1.0, abs(hi - lo))
+    return sum(1 for v in axis.get_ticklocs() if lo - eps <= v <= hi + eps)
+
+
+def _pairs(labels):
+    """Kept labels that overlap, or sit on one line closer than a quarter
+    of the font size (two numbers read as one)."""
+    n = 0
+    for i in range(len(labels)):
+        for j in range(i + 1, len(labels)):
+            (p, fp), (q, fq) = labels[i], labels[j]
+            ox = min(p.x1, q.x1) - max(p.x0, q.x0)
+            oy = min(p.y1, q.y1) - max(p.y0, q.y0)
+            if oy > 1 and (ox > 1 or -ox < 0.25 * max(fp, fq)):
+                n += 1
+    return n
+
+
+def _even_locs(locs):
+    if len(locs) < 3:
+        return False
+    d = np.diff(np.asarray(locs, float))
+    return bool(np.allclose(d, d[0], rtol=1e-6, atol=1e-9))
+
+
+def test_thin_pick_strides_even_ticks_and_keeps_numbers_apart():
+    pick = app.App._wf3d_thin_pick
+    gy, gx = 0.7, 0.35
+    size = [14.0] * 8
+    # eight labels on one line, 26 px wide and 4 px apart edge to edge
+    # (under 0.35 * 14 px): every other one is 34 px from the next kept
+    row = [(30.0 * i, 0.0, 30.0 * i + 26.0, 14.0) for i in range(8)]
+    assert pick(row, list(range(8)), size, gy, gx) == [0, 2, 4, 6]
+    # the same boxes at irregular locations: greedy, the last one swapped in
+    assert pick(row, [0, 1, 2, 4, 5, 7, 8, 11], size, gy, gx) == [
+        0, 2, 4, 7]
+    # two numbers on one line 1 px apart are not both kept
+    two = [(0.0, 0.0, 20.0, 14.0), (21.0, 0.0, 41.0, 14.0),
+           (80.0, 0.0, 100.0, 14.0)]
+    assert pick(two, [0.0, 0.1, 5.0], size[:3], gy, gx) == [0, 2]
+    # stacked lines need only the small vertical gap
+    col = [(0.0, 15.0 * i, 20.0, 15.0 * i + 14.0) for i in range(4)]
+    assert pick(col, [0, 1, 2, 3], size[:4], gy, gx) == [0, 1, 2, 3]
+    # irregular locations keep the first and the last when they fit
+    assert pick(col, [0, 1, 5, 6], size[:4], gy, gx) == [0, 1, 2, 3]
+    # end on: everything on one spot keeps nothing
+    pile = [(0.0, 0.0, 20.0, 14.0)] * 5
+    assert pick(pile, [0, 1, 2, 3, 4], size[:5], gy, gx) == []
+    assert pick(pile, [0, 1, 3, 7, 8], size[:5], gy, gx) == []
+    assert pick(pile[:1], [0.0], size[:1], gy, gx) == [0]
+
+
+def test_3d_tick_labels_never_sit_on_each_other(a):
+    """Close series values and an axis seen end on draw no two tick labels
+    over each other, or side by side close enough to read as one number,
+    at any camera; evenly spaced ticks keep evenly spaced labels; every
+    trace keeps its tick mark, an axis that is not end on keeps at least 2
+    labels, and a label hidden at one camera comes back when the camera
+    moves back."""
+    held = _hold(a, ("wf_mode", "wf3d_even", "wf3d_elev", "wf3d_azim",
+                     "wf3d_zoom", "legend_on", "colorbar_on"))
+    old = a.fig.get_size_inches()
+    names = ("x", "y", "z")
+    try:
+        a.legend_on.set(False)
+        a.colorbar_on.set(False)
+        a.fig.set_size_inches(4.36, 6.5)
+        for pv, even in (([0.0, 0.5, 2.0, 5.0, 9.0, 20.0, 30.0], False),
+                         ([float(p) for p in range(0, 38, 2)], True)):
+            _load_series(a, pv)
+            a.wf3d_even.set(even)
+            a.wf_mode.set("3D ridge")
+            for cam, endon in (((22.0, -60.0), None), ((8.0, -90.0), "y"),
+                               ((8.0, 0.0), "x"), ((89.0, -90.0), "z")):
+                a.wf3d_elev.set(cam[0])
+                a.wf3d_azim.set(cam[1])
+                a._redraw_now()
+                quiesce(a)
+                a.canvas.draw()
+                for nm in names:
+                    axis = getattr(a.ax, nm + "axis")
+                    labels, marks, locs, kept = _drawn_labels(axis)
+                    nt = _ticks_in(axis)
+                    where = (pv, even, cam, nm, kept)
+                    assert _pairs(labels) == 0, where
+                    assert marks == nt, where
+                    if nm == "y":
+                        assert nt == len(pv), (even, nt)
+                    if nm == endon:
+                        assert len(labels) <= 2, where
+                    else:
+                        assert len(labels) >= min(2, nt), where
+                    if _even_locs(locs) and len(kept) >= 3:
+                        assert len(set(np.diff(kept))) == 1, where
+            # the camera turned on the same axes, without a rebuild: the
+            # labels the Front camera hides draw again once it turns back
+            a.ax.view_init(elev=22.0, azim=-60.0)
+            a.canvas.draw()
+            shown = _shown_labels(a.ax.yaxis)
+            assert len(shown) >= 2, (pv, even, shown)
+            a.ax.view_init(elev=8.0, azim=-90.0)
+            a.canvas.draw()
+            front = _shown_labels(a.ax.yaxis)
+            assert len(front) <= 2 and len(front) < len(pv), (pv, front)
+            a.ax.view_init(elev=22.0, azim=-60.0)
+            a.canvas.draw()
+            assert _shown_labels(a.ax.yaxis) == shown, (pv, even)
+            for nm in names:
+                labels = _drawn_labels(getattr(a.ax, nm + "axis"))[0]
+                assert _pairs(labels) == 0, (pv, even, nm)
+    finally:
+        a.fig.set_size_inches(*old)
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
