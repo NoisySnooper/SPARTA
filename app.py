@@ -8917,8 +8917,12 @@ class App:
         self._status_tip = Tooltip(self.status_lbl, self.STATUS_TIP)
         self._bar_split = False
         brow1.bind("<Configure>", lambda e: self._fit_center_bar())
-        # clickable "recent runs" strip, shown on the blank state only
+        # clickable "recent runs" strip, shown on the blank state only;
+        # a width change re-picks the entries that fit (debounced)
         self._recent_bar = tk.Frame(p)
+        self._recent_labels = []
+        self._recent_fit_after = None
+        self._recent_bar.bind("<Configure>", self._queue_recent_fit)
 
     def _init_fringe(self):
         """Build the fringe workbench.
@@ -14807,6 +14811,7 @@ class App:
         recents = self.settings.get("recent_runs", [])
         for w in bar.winfo_children():
             w.destroy()
+        self._recent_labels = []
         if self.results or not recents:
             bar.pack_forget()
             return
@@ -14828,10 +14833,80 @@ class App:
                            font=self._F(1, "underline"),
                            cursor="hand2", padx=6)
             lab.pack(side="left")
+            lab._full_text = txt
+            self._recent_labels.append(lab)
             lab.bind("<Button-1>",
                      lambda ev, p=e.get("path"): self._open_recent_run(p))
             Tooltip(lab, e.get("path", ""))
         bar.pack(side="bottom", fill="x", pady=(0, 2))
+        self._fit_recent_bar()
+
+    def _queue_recent_fit(self, _e=None):
+        """Re-pick the recent entries once the strip's width settles."""
+        job = getattr(self, "_recent_fit_after", None)
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        try:
+            self._recent_fit_after = self.root.after(60, self._fit_recent_bar)
+        except tk.TclError:
+            self._recent_fit_after = None
+
+    def _fit_recent_bar(self):
+        """Show only whole entries: keep entries from the left while they
+        fit the strip's width, and shorten the first with an ellipsis when
+        even it does not fit. A label is packed or unpacked only when that
+        changes, so a resize that keeps the same set does no work."""
+        self._recent_fit_after = None
+        bar = getattr(self, "_recent_bar", None)
+        labs = [l for l in getattr(self, "_recent_labels", [])
+                if l.winfo_exists()]
+        try:
+            if bar is None or not labs or not bar.winfo_ismapped():
+                return
+            avail = bar.winfo_width()
+            if avail <= 1:
+                return
+            kids = bar.winfo_children()
+            head = kids[0] if kids and kids[0] not in labs else None
+            used = (head.winfo_reqwidth() + 16) if head is not None else 0
+            fnt = tkfont.Font(font=labs[0].cget("font"))
+
+            def extra(l):
+                return 2 * (int(str(l.cget("padx"))) + int(str(l.cget("bd")))
+                            + int(str(l.cget("highlightthickness"))))
+
+            texts = []
+            for i, l in enumerate(labs):
+                full = l._full_text
+                w = fnt.measure(full) + extra(l)
+                if used + w <= avail:
+                    texts.append(full)
+                    used += w
+                    continue
+                if i == 0:
+                    room = avail - used - extra(l)
+                    k = len(full)
+                    while k > 0 and fnt.measure(
+                            full[:k].rstrip() + "…") > room:
+                        k -= 1
+                    texts.append(full[:k].rstrip() + "…")
+                break
+            for i, l in enumerate(labs):
+                want = texts[i] if i < len(texts) else None
+                shown = bool(l.winfo_manager())
+                if want is None:
+                    if shown:
+                        l.pack_forget()
+                    continue
+                if str(l.cget("text")) != want:
+                    l.configure(text=want)
+                if not shown:
+                    l.pack(side="left")
+        except (tk.TclError, ValueError):
+            pass
 
     @staticmethod
     def _holds_absorbance(d):
@@ -14848,7 +14923,8 @@ class App:
     def _find_run_output(self, in_dir):
         """The newest output folder a Run of `in_dir` wrote, found by
         _dest_folder's naming (<output>/<input name>_absorbance, or with a
-        _YYYYmmdd_HHMM stamp) in the Output folder field, the last output
+        _YYYYmmdd_HHMM stamp) in the Output folder field, beside the input
+        folder (outputs written next to their inputs), the last output
         folder and the recent output folders. None when no such folder
         holds absorbance CSVs."""
         base = os.path.basename(os.path.normpath(in_dir or ""))
@@ -14856,7 +14932,8 @@ class App:
             return None
         pat = re.compile(re.escape(base) + r"_absorbance(_\d{8}_\d{4})?$",
                          re.I)
-        roots = [self.out_var.get().strip()]
+        roots = [self.out_var.get().strip(),
+                 os.path.dirname(os.path.normpath(in_dir))]
         if self.last_out_dir:
             roots.append(os.path.dirname(os.path.normpath(self.last_out_dir)))
         roots.extend(self.settings.get("recent_out", []) or [])

@@ -38,8 +38,9 @@ TIP_CJ = ("Temperature of the cold (reference) junction, in C: where the "
 TIP_EMF = ("The voltage the meter reads, in mV. Values are exact with the "
            "cold junction at 0 C; any other cold junction adds its own "
            "voltage first.")
-TIP_RESULT = ("Temperature in C and K, with the stated error of the NIST "
-              "polynomial used (C or K).")
+TIP_RESULT = ("Temperature in C and K. The line below gives the fit "
+              "error of the NIST polynomial used, not the uncertainty of "
+              "the measurement.")
 TIP_USE = ("Close this window and open the Pressure calculator on the ruby "
            "gauge with this temperature (in K) as the sample temperature.")
 TIP_COPY = "Copy the result line to the clipboard (Alt+C)."
@@ -81,9 +82,8 @@ def _parse(text, name, required=True):
 
 
 def format_result(res):
-    """The one result string: 'T = 1234.5 C = 1507.7 K +/- 0.02'."""
-    return "T = %.1f C = %.1f K +/- %g" % (res["T_C"], res["T_K"],
-                                          res["err_C"])
+    """The one result string: 'T = 1234.5 C = 1507.7 K'."""
+    return "T = %.1f C = %.1f K" % (res["T_C"], res["T_K"])
 
 
 def _load_memory(last):
@@ -317,11 +317,11 @@ class ThermocoupleConverter(object):
             self.result_lbl.configure(text=format_result(r))
             self.detail_lbl.configure(
                 text="Total %.4f mV (%.4f measured %s %.4f cold junction), "
-                     "type %s polynomial for %s."
+                     "type %s range %s, polynomial fit error +/- %g C."
                      % (r["emf_total_mV"], r["emf_measured_mV"],
                         "-" if r["emf_cold_junction_mV"] < 0 else "+",
                         abs(r["emf_cold_junction_mV"]), r["type"],
-                        r["range"]))
+                        r["range"], r["err_C"]))
             warn = " ".join(r["notes"])
         try:
             a._show_status(self.warn_lbl, warn)

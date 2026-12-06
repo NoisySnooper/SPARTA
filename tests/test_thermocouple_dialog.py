@@ -52,9 +52,12 @@ def test_live_result_notes_copy_and_memory():
             assert r is not None and abs(r["T_C"] - 1000.0) < 0.2
             txt = str(conv.result_lbl.cget("text"))
             assert txt == TD.format_result(r)
-            assert txt.startswith("T = 1000.0 C = 1273.1 K +/- 0.01"), txt
+            # the fit error is not the measurement's: it is on the
+            # detail line, with its unit, not on the result line
+            assert txt == "T = 1000.0 C = 1273.1 K", txt
             det = str(conv.detail_lbl.cget("text"))
             assert "9.5870 measured" in det and "1.874 to 11.95 mV" in det
+            assert det.endswith("polynomial fit error +/- 0.01 C."), det
             for b in (conv.use_btn, conv.copy_btn):
                 assert str(b.cget("state")) == "normal"
             # a cold junction moves the result by its own voltage
@@ -96,6 +99,7 @@ def test_live_result_notes_copy_and_memory():
             CLIPBOARD.text = ""
             got = conv.copy()
             assert got == TD.format_result(conv.result)
+            assert "+/-" not in got
             assert CLIPBOARD.text == got
             assert str(conv.detail_lbl.cget("text")).endswith("Copied.")
             conv.win.event_generate("<Escape>")

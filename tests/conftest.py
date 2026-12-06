@@ -119,7 +119,7 @@ def quiesce(a):
     draw that follows a stand-in frame (``_draft_after`` / ``_settle_after``).
     Both go through the App's own cancel calls, which also clear what kind
     of settle was owed."""
-    for attr in ("_redraw_after", "_snap_after"):
+    for attr in ("_redraw_after", "_snap_after", "_recent_fit_after"):
         job = getattr(a, attr, None)
         if job:
             try:

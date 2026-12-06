@@ -136,11 +136,12 @@ CONVERT A THERMOCOUPLE VOLTAGE
      (Pt-30% Rh / Pt-6% Rh).
   3. Type the Cold junction temperature in C (0 by default; the
      correction is valid up to 250 C) and the measured Voltage in mV.
-  4. Read T in C and K under Result, with the stated error of the
-     NIST ITS-90 polynomial used. The line below gives the total
-     voltage and the range of that polynomial; a note appears when
-     the voltage is outside the fitted range, or a type B result is
-     below about 90 C, where type B does not work.
+  4. Read T in C and K under Result. The line below gives the total
+     voltage, the range of the NIST ITS-90 polynomial used and that
+     polynomial's fit error, which is not the uncertainty of the
+     measurement. A note appears when the voltage is outside the
+     fitted range, or a type B result is below about 90 C, where
+     type B does not work.
   5. Copy (Alt+C) copies the result line. 'Use in Pressure
      calculator' closes the converter and opens the Pressure
      calculator on ruby with T (in K) as the sample temperature.

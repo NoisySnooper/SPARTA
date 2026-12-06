@@ -293,3 +293,74 @@ def test_recent_run_click_loads_the_run_without_a_box(a, tmp_path,
         a.out_var.set(out_was)
         a.last_out_dir = last_was
         a._recent_reopen = None
+
+
+def test_recent_run_finds_an_output_beside_its_input(a, tmp_path,
+                                                     monkeypatch):
+    """An output written next to its input (June2026/X and
+    June2026/X_absorbance) is found with no Output folder set."""
+    _no_box(monkeypatch)
+    saved = list(a.settings.get("recent_runs", []) or [])
+    saved_out = list(a.settings.get("recent_out", []) or [])
+    out_was, last_was = a.out_var.get(), a.last_out_dir
+    month = tmp_path / "June2026"
+    inp = month / "Luke_ArKCl_June2026"
+    dest = month / "Luke_ArKCl_June2026_absorbance"
+    inp.mkdir(parents=True)
+    dest.mkdir()
+    (dest / "D_S_1p00_absorbance.csv").write_text("Wavelength_nm\n1\n")
+    try:
+        a.out_var.set("")
+        a.last_out_dir = None
+        a.settings["recent_out"] = []
+        assert a._find_run_output(str(inp)) == str(dest)
+        a.settings["recent_runs"] = [{"path": str(inp), "n": 1,
+                                      "pmin": 1.0, "pmax": 1.0}]
+        loaded = []
+        monkeypatch.setattr(a, "_load_run_folder", loaded.append)
+        assert a._open_recent_run(str(inp)) == "found"
+        assert loaded == [str(dest)]
+        assert a.settings["recent_runs"][0]["out"] == str(dest)
+    finally:
+        a.settings["recent_runs"] = saved
+        a.settings["recent_out"] = saved_out
+        a.out_var.set(out_was)
+        a.last_out_dir = last_was
+        a._recent_reopen = None
+
+
+def test_recent_strip_shows_only_whole_entries(a):
+    """At a narrow and a wide window the strip shows at least one entry,
+    at most four, and no label reaches past the strip's right edge or is
+    drawn narrower than its text; a width change re-picks them."""
+    import time
+    saved = list(a.settings.get("recent_runs", []) or [])
+    try:
+        a.settings["recent_runs"] = [
+            {"path": r"C:\data\June2026\Y04_Arch29_June2026_long_name_%d" % i,
+             "n": 10 + i, "pmin": 0.0, "pmax": 40.0 + i} for i in range(6)]
+        _load(a, [])
+        counts = {}
+        with realized("1920x1000"):
+            a._render_recent_bar()
+            for size in ("1920x1000", "900x1000", "1920x1000"):
+                ROOT.geometry(size + "+3200+100")
+                for _ in range(8):           # the 60 ms debounce, then draw
+                    ROOT.update()
+                    time.sleep(0.03)
+                bar = a._recent_bar
+                assert bar.winfo_ismapped()
+                edge = bar.winfo_rootx() + bar.winfo_width()
+                shown = [l for l in a._recent_labels if l.winfo_ismapped()]
+                assert 1 <= len(shown) <= 4, size
+                for l in shown:
+                    assert l.winfo_rootx() + l.winfo_reqwidth() <= edge, \
+                        (size, l.cget("text"))
+                    assert l.winfo_width() >= l.winfo_reqwidth(), \
+                        (size, l.cget("text"))
+                counts.setdefault(size, []).append(len(shown))
+        assert counts["900x1000"][0] < counts["1920x1000"][0]
+        assert counts["1920x1000"][0] == counts["1920x1000"][1]
+    finally:
+        a.settings["recent_runs"] = saved
+        a._render_recent_bar()
