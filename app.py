@@ -33,6 +33,7 @@ import datetime
 import traceback
 import threading
 import queue
+import contextlib
 import time
 
 
@@ -3012,7 +3013,7 @@ class App:
              "Save plot…": "save", "Save as…": "save",
              "Save project…": "save",
              "Copy figure": "copy", "Copy log": "copy",
-             "Copy all (TSV)": "copy",
+             "Copy all (TSV)": "copy", "Copy list": "copy",
              "Load": "folder_open", "Open project…": "folder_open",
              "Open in Excel": "table",
              "Export data…": "share", "Export settings": "share",
@@ -4850,7 +4851,8 @@ class App:
             return
         self._theming = True
         try:
-            self._toggle_dark_inner()
+            with self._busy_cue("Switching the theme…"):
+                self._toggle_dark_inner()
         except Exception as e:
             # a mid-switch failure used to die silently in the var trace
             # and leave the app half-themed (unreadable fields)
@@ -4871,6 +4873,7 @@ class App:
         self._recolor_tk()
         self._draw_rainbow_banner()
         self._apply_brand()
+        self._retint_banners()
         self.settings["theme"] = self.theme_mode.get()
         self.settings["dark"] = self.dark_mode.get()
         self._save_settings()
@@ -5114,6 +5117,7 @@ class App:
             self.in_var.set(s.get("in_dir", ""))
             self.out_var.set(s.get("out_dir", ""))
             self._hide_raw_banner()
+            self._hide_skip_banner()
             self._build_trace_checks()
             self._apply_session_snapshot(s.get("snapshot"))
             self._set_notes_dir(s.get("notes_dir"))
@@ -5162,6 +5166,7 @@ class App:
             self.in_var.set("")
             self.out_var.set("")
             self._hide_raw_banner()
+            self._hide_skip_banner()
             reg = self._preset_registry()
             for k, val in self._defaults.items():
                 if k in reg:
@@ -6114,8 +6119,10 @@ class App:
         self._openout_btn = ttk.Button(brow, text="Open output",
                                        command=self._open_output)
         self._openout_btn.pack(side="right", padx=(PAD_X, 0))
-        self._export_btn = ttk.Button(brow, text="Export\u2026",
-                                      command=self._open_export_dialog)
+        # Export is the main action once a Run has landed, so it wears
+        # the primary style beside Run; Open output stays a plain button
+        self._export_btn = self._brand_button(brow, "Export\u2026",
+                                              self._open_export_dialog)
         self._export_btn.pack(side="right", padx=(PAD_X, 0))
         Tooltip(self._export_btn, EXPORT_DATA_TIP)
         self.run_btn.pack(side="left", fill="x", expand=True)
@@ -7656,6 +7663,19 @@ class App:
             w.bind("<Leave>", lambda e, rc=rec: rc["title_lbl"].configure(
                 foreground=rc.get("title_rest")
                 or self._theme_palette()[1]), add="+")
+        # the section's "?" (SECTION_HELP): bound on its own, after the
+        # header loop, so a click opens the Guide and never folds the
+        # section
+        if title in self.SECTION_HELP:
+            hb = self._help_glyph_btn(
+                hdr, lambda k=title: self._open_section_help(k),
+                "Open the Guide at the %s entry. The Guide box is at "
+                "the bottom of the left panel." % title)
+            hb.pack(side="right", padx=(PAD_X, 4))
+            rec["help_btn"] = hb
+        if self._view_hides(rec):
+            rec["hidden"] = True           # Simple view: born folded away
+            cont.pack_forget()
         if self.settings.get("collapsed", {}).get(title):
             self._set_collapsed(rec, True)
         self._sync_section_head(rec)
@@ -7739,6 +7759,55 @@ class App:
                      "Presets & projects",
                      "Figure", "Export", "Data files", "3D Printing")
 
+    # Simple view: the sections a first-time user needs, and the ONLY
+    # place that says so. Every other section folds away while Simple
+    # view is on; "Find a setting" still searches all of them. The Fringe
+    # workbench is one tool whose cards work together, so it stays whole.
+    SIMPLE_VIEW_SECTIONS = frozenset((
+        "Plot mode", "Stacked & 3D",
+        "Axis", "Limits & scale",
+        "Title & axis labels", "Legend",
+        "Smoothing", "Traces",
+        "Stack", "Session", "Pressure point", "FFT removal",
+        "Refractive Index from Intensity", "Panels",
+        "Figure", "Export", "Data files"))
+
+    # Section help: the Guide view and heading each section's "?" opens.
+    # A section with no entry here gets no "?". tests/test_interface.py
+    # checks that every heading exists in its view.
+    SECTION_HELP = {
+        "Plot mode": ("Plot tab", "PLOT > PLOT MODE"),
+        "Stacked & 3D": ("Plot tab", "PLOT > STACKED & 3D"),
+        "2D plot options": ("Plot tab", "PLOT > 2D PLOT OPTIONS"),
+        "3D plot options": ("Plot tab", "PLOT > 3D PLOT OPTIONS"),
+        "Axis": ("Axes tab", "AXES > AXIS"),
+        "Limits & scale": ("Axes tab", "AXES > LIMITS & SCALE"),
+        "Ticks": ("Axes tab", "AXES > TICKS"),
+        "Frame & grid": ("Axes tab", "AXES > FRAME & GRID"),
+        "Colors & colormap": ("Style tab", "STYLE > COLORS & COLORMAP"),
+        "Fonts": ("Style tab", "STYLE > FONTS"),
+        "Title & axis labels": ("Style tab", "STYLE > TITLE & AXIS LABELS"),
+        "Legend": ("Style tab", "STYLE > LEGEND"),
+        "Colorbar": ("Style tab", "STYLE > COLORBAR"),
+        "Reference lines": ("Style tab", "STYLE > REFERENCE LINES"),
+        "Smoothing": ("Data tab & formulas", "DATA > SMOOTHING"),
+        CMP_SECTION: ("Data tab & formulas", "DATA > COMPARE & QUALITY"),
+        "Traces": ("Data tab & formulas", "DATA > TRACES"),
+        "Formulas": ("Data tab & formulas", "DATA > FORMULAS"),
+        "Stack": ("Fringe analysis", "FRINGE > STACK"),
+        "Session": ("Fringe analysis", "FRINGE > SESSION"),
+        "Pressure point": ("Fringe analysis", "FRINGE > PRESSURE POINT"),
+        "FFT removal": ("Fringe analysis", "FRINGE > FFT REMOVAL"),
+        "Refractive Index from Intensity": (
+            "Fringe analysis", "FRINGE > REFRACTIVE INDEX FROM INTENSITY"),
+        "Panels": ("Fringe analysis", "FRINGE > PANELS"),
+        "Presets & projects": ("Export tab", "EXPORT > PRESETS & PROJECTS"),
+        "Figure": ("Export tab", "EXPORT > FIGURE"),
+        "Export": ("Export tab", "EXPORT > EXPORT"),
+        "Data files": ("Export tab", "EXPORT > DATA FILES"),
+        "3D Printing": ("Export tab", "EXPORT > 3D PRINTING"),
+    }
+
     def _reorder_sections(self):
         """Order sections within each tab top-to-bottom; the tab is the
         category, so no in-column category headers are needed.
@@ -7768,6 +7837,8 @@ class App:
                 for key in keys:
                     cont = by_key[key]["cont"]
                     cont.pack_forget()
+                    if by_key[key].get("hidden"):
+                        continue            # folded away by Simple view
                     p = prev.get(cat)
                     if p is None:
                         cont.pack(fill="x", pady=(2, 7))
@@ -7794,14 +7865,16 @@ class App:
 
     def _tab_all_collapsed(self, cat):
         recs = [r for r in getattr(self, "_collapsibles", [])
-                if r.get("cat") == cat]
+                if r.get("cat") == cat and not r.get("hidden")]
         return len(recs) >= 2 and all(r.get("collapsed") for r in recs)
 
     def _sec_order_now(self, cat):
         """The tab's sections in their CURRENT visual order (pack order
-        is the truth, registration order is not once a drag happened)."""
+        is the truth, registration order is not once a drag happened).
+        A section Simple view has folded away is not on screen, so it is
+        not in the visual order either."""
         recs = [r for r in getattr(self, "_collapsibles", [])
-                if r.get("cat") == cat]
+                if r.get("cat") == cat and not r.get("hidden")]
         try:
             recs.sort(key=lambda r: r["cont"].winfo_y())
         except tk.TclError:
@@ -7830,6 +7903,10 @@ class App:
         if d is None or d.get("rec") is not rec:
             return
         if not d["live"]:
+            if rec.get("search_hit") and self._simple_on() \
+                    and rec["key"] not in self.SIMPLE_VIEW_SECTIONS:
+                self._reveal_section(rec)   # a hidden hit: go to Full
+                return
             self._toggle_section(rec)   # a plain click, as it always was
             return
         slot = self._sec_slot(rec, e.y_root)
@@ -7925,11 +8002,187 @@ class App:
         # slot arithmetic instead of trusting a mid-drag geometry read
         order = [r["key"] for r in sibs]
         order.insert(slot, rec["key"])
+        order = self._merge_hidden_order(cat, order)
         self.settings.setdefault("section_order", {})[cat] = order
         self._save_settings()
         self._heal_tab_scroll()
         self._log_action("Sections: '%s' moved to slot %d of %s"
                          % (rec["key"], slot + 1, cat))
+
+    def _merge_hidden_order(self, cat, visible):
+        """A drag in Simple view only sees the visible sections. Put the
+        hidden ones back at the slots they held, so Full view keeps the
+        user's order around them."""
+        recs = [r for r in getattr(self, "_collapsibles", [])
+                if r.get("cat") == cat]
+        if not any(r.get("hidden") for r in recs):
+            return visible
+        keys = [r["key"] for r in recs]
+        seq = [k for k in self.SECTION_ORDER if k in keys]
+        seq += [k for k in keys if k not in seq]
+        saved = [k for k in ((self.settings.get("section_order") or {})
+                             .get(cat) or []) if k in seq]
+        if saved:
+            seq = saved + [k for k in seq if k not in saved]
+        hidden = set(r["key"] for r in recs if r.get("hidden"))
+        it = iter(visible)
+        out = []
+        for k in seq:
+            if k in hidden:
+                out.append(k)
+            else:
+                out.append(next(it, k))
+        out += [k for k in visible if k not in out]
+        seen = set()
+        return [k for k in out if not (k in seen or seen.add(k))]
+
+    # ---- Simple view ------------------------------------------------------
+    def _simple_on(self):
+        try:
+            return bool(self.simple_view.get())
+        except (AttributeError, tk.TclError):
+            return False
+
+    def _view_hides(self, rec):
+        """True when Simple view folds this section away (a search hit
+        stays on screen so the search still finds everything)."""
+        return (self._simple_on()
+                and rec["key"] not in self.SIMPLE_VIEW_SECTIONS
+                and not rec.get("search_hit"))
+
+    def _apply_section_view(self):
+        """Show or hide every section for the current view, then put the
+        visible ones back in their order."""
+        changed = False
+        for rec in getattr(self, "_collapsibles", []):
+            hide = self._view_hides(rec)
+            if bool(rec.get("hidden")) != hide:
+                changed = True
+            rec["hidden"] = hide
+            self._sync_full_tag(rec)
+        if not changed:
+            return
+        self._reorder_sections()
+        self._heal_tab_scroll()
+
+    def _sync_full_tag(self, rec):
+        """The small 'in Full view' note on a search hit that Simple view
+        would otherwise hide. Built on first need, packed only while it
+        applies."""
+        want = bool(rec.get("search_hit")) and self._simple_on() \
+            and rec["key"] not in self.SIMPLE_VIEW_SECTIONS
+        tag = rec.get("full_tag")
+        if tag is None and not want:
+            return
+        try:
+            if tag is None:
+                hdr = rec["caret"].master
+                tag = self._lbl(hdr, text="in Full view", font=self._F(-1),
+                                foreground=MUTED, cursor="hand2")
+                tag.bind("<Button-1>",
+                         lambda e, r=rec: self._reveal_section(r))
+                Tooltip(tag, "Simple view hides this section. Click the "
+                             "header to switch to Full view and go there.")
+                rec["full_tag"] = tag
+            if want and not tag.winfo_manager():
+                # packed after the "?", so it sits just left of it
+                tag.pack(side="right", padx=(PAD_X, 0))
+            elif not want and tag.winfo_manager():
+                tag.pack_forget()
+        except tk.TclError:
+            pass
+
+    def _on_simple_view(self):
+        """The Simple view switch. A setting of the program, not of the
+        figure: it lives in the settings file only, never in a preset or
+        a project, and it changes nothing that is drawn or written."""
+        on = self._simple_on()
+        if bool(self.settings.get("simple_view", False)) != on:
+            self.settings["simple_view"] = on
+            self._save_settings()
+        self._apply_section_view()
+        self._log_action("Plotting Options: %s view"
+                         % ("Simple" if on else "Full"))
+
+    def _select_tab_named(self, name):
+        try:
+            names = self._tab_names()
+            if name in names:
+                self.rnotebook.select(names.index(name))
+        except tk.TclError:
+            pass
+
+    def _scroll_to_section(self, rec):
+        try:
+            guide_tour.scroll_into_view(self, rec["cont"])
+        except Exception as e:
+            self._log_fault("section: scroll", e)
+
+    def _reveal_section(self, rec):
+        """Go to one section: Full view first when Simple view hides it,
+        then its tab, unfolded, scrolled into sight."""
+        if rec["key"] not in self.SIMPLE_VIEW_SECTIONS and self._simple_on():
+            self.simple_view.set(False)
+            self._on_simple_view()
+        self._select_tab_named(rec.get("cat"))
+        try:
+            if rec.get("collapsed"):
+                self._set_collapsed(rec, False)
+        except tk.TclError:
+            pass
+        self._heal_tab_scroll()
+        try:
+            self.root.after_idle(lambda r=rec: self._scroll_to_section(r))
+        except tk.TclError:
+            pass
+
+    def _find_go(self, _e=None):
+        """Return in the Find box: go to the first matching section, on
+        the tab in front if it has one, else in tab order."""
+        hits = [r for r in getattr(self, "_collapsibles", [])
+                if r.get("found")]
+        if not hits:
+            return "break"
+        try:
+            cur = str(self.rnotebook.tab(self.rnotebook.select(),
+                                         "text")).strip()
+        except tk.TclError:
+            cur = None
+        order = self._tab_names()
+        hits.sort(key=lambda r: (r.get("cat") != cur,
+                                 order.index(r.get("cat"))
+                                 if r.get("cat") in order else 99,
+                                 self.SECTION_ORDER.index(r["key"])
+                                 if r["key"] in self.SECTION_ORDER else 99))
+        self._reveal_section(hits[0])
+        return "break"
+
+    # ---- Section help -----------------------------------------------------
+    def _open_section_help(self, key):
+        """A section's "?": the Guide box on the left, at that section's
+        entry. Opens the left panel and the Guide card when they are shut."""
+        target = self.SECTION_HELP.get(key)
+        if not target:
+            return False
+        view, heading = target
+        if not getattr(self, "left_shown", True):
+            self._toggle_left()
+        if self.settings.get("guide_collapsed"):
+            self._card_toggle("guide_collapsed", False)
+        if self.ref_kind.get() != view:
+            self.ref_kind.set(view)        # the trace fills the box
+        txt = self.ref
+        try:
+            idx = txt.search("^" + re.escape(heading) + "$", "1.0",
+                             stopindex="end", regexp=True)
+            if not idx:
+                return False
+            txt.update_idletasks()
+            txt.yview(idx)
+        except tk.TclError:
+            return False
+        self._log_action("Guide: %s" % heading)
+        return True
 
     def _set_collapsed(self, rec, collapse):
         rec["collapsed"] = collapse
@@ -8368,11 +8621,16 @@ class App:
         found = False
         for rec in getattr(self, "_collapsibles", []):
             if not q:
+                rec["found"] = rec["search_hit"] = False
                 self._set_collapsed(rec, bool(saved.get(rec["key"], False)))
                 continue
             hit = q in self._section_text(rec)
             found = found or hit
+            # Simple view never hides a match: the search finds every
+            # section, and picking a hidden one goes to Full view
+            rec["found"] = rec["search_hit"] = hit
             self._set_collapsed(rec, not hit)
+        self._apply_section_view()
         self._show_chrome_hint(
             None if (found or not q) else ui_prefs.chrome_hint(q))
 
@@ -8421,6 +8679,7 @@ class App:
         self._view_switch.pack(side="right", padx=(PAD_X, 0))
         self._tabbar = tk.Frame(_tabrow)
         self._tabbar.pack(side="left", fill="x", expand=True)
+        self._build_skip_banner(p)
         self._build_raw_banner(p)
         # vertical paned window: plot on top, a resizable data drawer below.
         # The sash between them lets the user drag the drawer height.
@@ -8543,8 +8802,11 @@ class App:
         # packed last, the one stretchy child - is the only thing that gives
         # on a narrow window (rule 14: info text may truncate, buttons may
         # not).
+        # packed BEFORE the plot pane, so a short window (or a banner over
+        # the plot at the minimum size) shrinks the figure, never this bar
         barwrap = ttk.Frame(p); barwrap.pack(side="bottom", fill="x",
-                                             pady=(2, 2))
+                                             pady=(2, 2),
+                                             before=self._center_pw)
         self._center_barwrap = barwrap
         brow1 = ttk.Frame(barwrap); brow1.pack(side="bottom", fill="x",
                                                padx=6)
@@ -9145,6 +9407,221 @@ class App:
         except Exception as e:
             messagebox.showerror("Open in Excel", str(e))
 
+    # ---- skipped-files banner ----------------------------------------------
+    def _build_skip_banner(self, parent):
+        """The end of a Run that skipped files meant to be spectra: one
+        dismissible line above the plot, built exactly like the raw-only
+        banner below it, with a Details link to the list. It replaced a
+        message box that stopped the program until it was answered."""
+        self.skip_banner = tk.Frame(parent, bd=0, highlightthickness=0)
+        inner = tk.Frame(self.skip_banner, bd=0, highlightthickness=0)
+        inner.pack(fill="x", padx=10, pady=5)
+        self.skip_banner_inner = inner
+        # the two buttons pack FIRST, so a narrow plot pane clips the
+        # sentence and never a button (rule 13)
+        self.skip_banner_x = tk.Button(inner, text="\u00d7", relief="flat",
+                                       bd=0, cursor="hand2", padx=4,
+                                       command=self._hide_skip_banner)
+        self.skip_banner_x.pack(side="right", padx=(6, 0))
+        self.skip_banner_btn = tk.Button(inner, text="Details",
+                                         relief="flat", bd=0, cursor="hand2",
+                                         padx=8,
+                                         command=self._skip_banner_details)
+        self.skip_banner_btn.pack(side="right", padx=(8, 0))
+        self.skip_banner_lbl = tk.Label(inner, text="", anchor="w",
+                                        font=self._F(1))
+        self.skip_banner_lbl.pack(side="left", fill="x", expand=True)
+        self._wrap_banner_label(self.skip_banner_lbl)
+        Tooltip(self.skip_banner_btn,
+                "The skipped files and the reason for each, with a Copy "
+                "button. The same lines are in the Progress log.")
+        Tooltip(self.skip_banner_x, "Hide this line. The next Run "
+                                    "clears it anyway.")
+        self._skipped_list = []
+
+    @staticmethod
+    def _wrap_banner_label(lbl):
+        """A banner sentence wraps onto a second line in a narrow plot
+        pane instead of losing its end mid-word."""
+        lbl.configure(justify="left")
+
+        def _wrap(e, w=lbl):
+            want = max(60, int(e.width) - 4)
+            try:
+                # str(): Tk 8.6.9 hands back a Tcl_Obj here
+                if int(str(w.cget("wraplength")) or 0) != want:
+                    w.configure(wraplength=want)
+            except (tk.TclError, ValueError):
+                pass
+        lbl.bind("<Configure>", _wrap)
+
+    def _banner_anchor(self):
+        """pack() kwargs that put a banner directly above the plot pane.
+        The skipped-files line always sits above the raw-only one."""
+        pw = getattr(self, "_center_pw", None)
+        return {"before": pw} if pw is not None else {}
+
+    def _skip_banner_widgets(self):
+        return [w for w in (getattr(self, "skip_banner", None),
+                            getattr(self, "skip_banner_inner", None),
+                            getattr(self, "skip_banner_lbl", None),
+                            getattr(self, "skip_banner_btn", None),
+                            getattr(self, "skip_banner_x", None))
+                if w is not None]
+
+    def _tint_banner(self, widgets, fgs, color):
+        for w in widgets:
+            try:
+                w.config(bg=color)
+            except tk.TclError:
+                pass
+        for w in fgs:
+            try:
+                w.config(fg="#ffffff", activeforeground="#ffffff",
+                         activebackground=color)
+            except tk.TclError:
+                pass
+
+    def _show_skip_banner(self, skipped):
+        if not hasattr(self, "skip_banner"):
+            return
+        self._skipped_list = list(skipped or [])
+        n = len(self._skipped_list)
+        self.skip_banner_lbl.config(
+            text=("  1 file was skipped." if n == 1 else
+                  "  %d files were skipped." % n))
+        accent = self._raw_banner_accent()
+        self._tint_banner(self._skip_banner_widgets(),
+                          (self.skip_banner_lbl, self.skip_banner_btn,
+                           self.skip_banner_x), accent)
+        try:
+            if not self.skip_banner.winfo_manager():
+                rb = getattr(self, "raw_banner", None)
+                kw = self._before_packed(rb) or self._banner_anchor()
+                self.skip_banner.pack(side="top", fill="x", **kw)
+        except tk.TclError:
+            self.skip_banner.pack(side="top", fill="x")
+        self._space_banners()
+        start = self._mix(accent, "#ffffff", 0.6)
+        ws = self._skip_banner_widgets()
+        self.animate("skip_banner", 8, 18,
+                     lambda i, nn: self._tint_banner(
+                         ws, (), self._mix(start, accent, (i + 1) / nn)),
+                     done=lambda: self._tint_banner(ws, (), accent))
+
+    def _hide_skip_banner(self):
+        self._cancel_anim("skip_banner")
+        if hasattr(self, "skip_banner"):
+            try:
+                self.skip_banner.pack_forget()
+            except tk.TclError:
+                pass
+        self._space_banners()
+
+    def _space_banners(self):
+        """Two banners on screen at once read as two lines, not one block:
+        a 2 px strip of ground between them."""
+        try:
+            both = bool(self.skip_banner.winfo_manager()
+                        and self.raw_banner.winfo_manager())
+            if self.skip_banner.winfo_manager():
+                self.skip_banner.pack_configure(pady=(0, 2 if both else 0))
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _retint_banners(self):
+        """A theme switch recolors a banner that is on screen."""
+        accent = self._raw_banner_accent()
+        try:
+            if self.skip_banner.winfo_manager():
+                self._tint_banner(self._skip_banner_widgets(),
+                                  (self.skip_banner_lbl, self.skip_banner_btn,
+                                   self.skip_banner_x), accent)
+        except (AttributeError, tk.TclError):
+            pass
+        try:
+            if self.raw_banner.winfo_manager():
+                self._tint_banner(self._raw_banner_widgets(),
+                                  (self.raw_banner_lbl, self.raw_banner_btn,
+                                   self.raw_banner_x), accent)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _skip_lines(self):
+        rows = [(str(s.get("raw", "")), str(s.get("reason", "")))
+                for s in getattr(self, "_skipped_list", []) or []]
+        w = max([len(r[0]) for r in rows] or [0])
+        return ["%-*s   %s" % (w, a, b) for a, b in rows]
+
+    def _skip_banner_details(self):
+        """Details: the skipped files in a small window, with Copy. Not
+        modal; the program keeps working behind it."""
+        if self._raise_existing("_skip_win") is not None:
+            return self._skip_win
+        win = tk.Toplevel(self.root)
+        self._skip_win = win
+        win.title("Skipped files")
+        win.transient(self.root)
+        _w, _h = self._dialog_size(78, 40)
+        self._center_on_root(win, _w, _h)
+        self._apply_titlebar(win)
+        win.bind("<Escape>", lambda e: win.destroy())
+        bar = ttk.Frame(win, padding=(10, 8))
+        bar.pack(side="bottom", fill="x")
+        main = ttk.Frame(win, padding=(12, 10))
+        main.pack(side="top", fill="both", expand=True)
+        lines = self._skip_lines()
+        n = len(lines)
+        self._lbl(main, text=("%d file%s could not be read as spectra. "
+                              "'Name format:' in the left panel can teach "
+                              "SPARTA your naming scheme or fix files one "
+                              "by one." % (n, "" if n == 1 else "s")),
+                  justify="left", anchor="w", wraplength=self._em() * 70
+                  ).pack(fill="x", anchor="w", pady=PAD_ROW)
+        rw = ttk.Frame(main)
+        rw.pack(fill="both", expand=True, pady=PAD_ROW)
+        txt = tk.Text(rw, height=min(14, max(4, n + 1)), wrap="none",
+                      relief="flat", font=self._F(0, mono=True))
+        self._tk_widgets = [w for w in self._tk_widgets if w.winfo_exists()]
+        self._tk_widgets.append(txt)
+        sb = ttk.Scrollbar(rw, command=txt.yview)
+        hb = ttk.Scrollbar(rw, orient="horizontal", command=txt.xview)
+        txt.configure(yscrollcommand=sb.set, xscrollcommand=hb.set)
+        sb.pack(side="right", fill="y")
+        hb.pack(side="bottom", fill="x")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.insert("1.0", "\n".join(lines))
+        txt.configure(state="disabled")
+        self._skip_text = txt
+        try:
+            # the field color every other list box wears (_recolor_tk)
+            uibg, fg, fld, _pb, _pf = self._theme_palette()
+            t = self.theme_mode.get()
+            bg = ("#000000" if t == "black" else
+                  "#1c1d22" if t == "dark" else
+                  "white" if t == "light" else fld)
+            txt.configure(bg=bg, fg=fg, insertbackground=fg)
+        except (tk.TclError, ValueError, AttributeError):
+            pass
+
+        def _copy():
+            try:
+                win.clipboard_clear()
+                win.clipboard_append("\n".join(lines))
+                self._toast("Copied %d line%s" % (n, "" if n == 1 else "s"))
+            except tk.TclError as e:
+                self._log_fault("skipped files: copy", e)
+        close = ttk.Button(bar, text="Close", command=win.destroy)
+        close.pack(side="right")
+        cp = ttk.Button(bar, text="Copy list", command=_copy)
+        cp.pack(side="left")
+        self._skip_copy_btn = cp
+        Tooltip(cp, "Copy the list (file name and reason) to the "
+                    "clipboard.")
+        self._iconize_buttons(win)
+        self._shrink_to_content(win)       # a short list, a short window
+        return win
+
     # ---- raw-only callout banner + one-shot motion helper ----------------
     def _build_raw_banner(self, parent):
         """Dismissible callout shown after a run when some traces have no
@@ -9155,17 +9632,20 @@ class App:
         inner = tk.Frame(self.raw_banner, bd=0, highlightthickness=0)
         inner.pack(fill="x", padx=10, pady=5)
         self.raw_banner_inner = inner   # recolored along with the banner
-        self.raw_banner_lbl = tk.Label(inner, text="", anchor="w",
-                                       font=self._F(1))
-        self.raw_banner_lbl.pack(side="left", fill="x", expand=True)
-        self.raw_banner_btn = tk.Button(inner, text="Show channel",
-                                        relief="flat", bd=0, cursor="hand2",
-                                        padx=8, command=self._raw_banner_switch)
-        self.raw_banner_btn.pack(side="left", padx=(8, 0))
+        # buttons first, sentence last: a narrow plot pane clips the
+        # sentence, never the button (rule 13)
         self.raw_banner_x = tk.Button(inner, text="\u00d7", relief="flat", bd=0,
                                       cursor="hand2", padx=4,
                                       command=self._hide_raw_banner)
-        self.raw_banner_x.pack(side="left", padx=(6, 0))
+        self.raw_banner_x.pack(side="right", padx=(6, 0))
+        self.raw_banner_btn = tk.Button(inner, text="Show channel",
+                                        relief="flat", bd=0, cursor="hand2",
+                                        padx=8, command=self._raw_banner_switch)
+        self.raw_banner_btn.pack(side="right", padx=(8, 0))
+        self.raw_banner_lbl = tk.Label(inner, text="", anchor="w",
+                                       font=self._F(1))
+        self.raw_banner_lbl.pack(side="left", fill="x", expand=True)
+        self._wrap_banner_label(self.raw_banner_lbl)
         self._raw_banner_channel = "background"
 
     def _raw_banner_switch(self):
@@ -9210,10 +9690,12 @@ class App:
             except tk.TclError:
                 pass
         try:
+            # directly above the plot pane, below a skipped-files line
             self.raw_banner.pack(side="top", fill="x",
-                                 before=self.canvas.get_tk_widget())
+                                 **self._banner_anchor())
         except Exception:
             self.raw_banner.pack(side="top", fill="x")
+        self._space_banners()
         # one-shot colour settle: lighter tint -> full accent. Pure background
         # recolour, so no layout or canvas work happens per frame.
         start = self._mix(accent, "#ffffff", 0.6)
@@ -9229,6 +9711,7 @@ class App:
                 self.raw_banner.pack_forget()
             except tk.TclError:
                 pass
+        self._space_banners()
 
     @staticmethod
     def _mix(c1, c2, t):
@@ -10086,9 +10569,37 @@ class App:
 
     # ---- right pane: scrollable controls (width follows the pane) --------
     def _build_right(self, outer):
-        self._lbl(outer, text="Plotting Options",
-                  font=self._F(2, "bold")).pack(side="top", anchor="w",
-                                                       padx=PAD_X, pady=(6, 2))
+        # the title row mirrors the left panel's "Data Input" row: the
+        # panel's name on the left, the panel's own state on the right
+        trow = ttk.Frame(outer)
+        trow.pack(side="top", fill="x", padx=PAD_X, pady=(6, 2))
+        self._lbl(trow, text="Plotting Options",
+                  font=self._F(2, "bold")).pack(side="left", anchor="s")
+        # Simple view: a property of this panel, remembered in the
+        # settings file only (default Full, so nothing moves for anyone
+        # until they flip it). SIMPLE_VIEW_SECTIONS is the kept set.
+        self.simple_view = tk.BooleanVar(
+            value=bool(self.settings.get("simple_view", False)))
+        try:
+            ssw = ttk.Checkbutton(trow, style="Switch.TCheckbutton",
+                                  variable=self.simple_view,
+                                  command=self._on_simple_view)
+        except tk.TclError:                 # theme without the Switch style
+            ssw = ttk.Checkbutton(trow, variable=self.simple_view,
+                                  command=self._on_simple_view)
+        ssw.pack(side="right", anchor="s")
+        self._simple_sw = ssw
+        _sl = self._lbl(trow, text="Simple view", cursor="hand2")
+        _sl.pack(side="right", anchor="s", padx=(0, PAD_X), pady=(0, 2))
+        _sl.bind("<Button-1>", lambda e: ssw.invoke())
+        self._simple_lbl = _sl
+        _stip = ("Simple view shows only the sections you need to make a "
+                 "first figure. Turn it off for every section (Full "
+                 "view). Find a setting still searches all of them. "
+                 "SPARTA remembers your choice. Presets, projects and "
+                 "the plot do not change.")
+        Tooltip(ssw, _stip)
+        Tooltip(_sl, _stip)
         srow = ttk.Frame(outer); srow.pack(side="top", fill="x", padx=PAD_X, pady=(0, 3))
         self._lbl(srow, text="Find:").pack(side="left")
         self.section_search = tk.StringVar()
@@ -10120,6 +10631,8 @@ class App:
         se.bind("<FocusOut>", _ph_set)
         se.bind("<Escape>", lambda e: (self.section_search.set(""),
                                        self.root.focus_set()))
+        se.bind("<Return>", self._find_go)
+        se.bind("<KP_Enter>", self._find_go)
         se.after_idle(_ph_set)
         se.pack(side="left", fill="x", expand=True, padx=(PAD_X, 0))
         # the one line that answers a search for a top-bar control;
@@ -10129,7 +10642,9 @@ class App:
         self.section_search.trace_add("write", self._filter_sections)
         Tooltip(se, "Type to find a control (e.g. 'grid', 'legend', 'ridge'). "
                     "Matching sections expand and the rest collapse; clear the "
-                    "box to restore your layout.")
+                    "box to restore your layout. Enter goes to the first "
+                    "match. In Simple view the search still finds every "
+                    "section, and going to a hidden one turns on Full view.")
         # 4-tab control notebook replaces the single long scroll column.
         self._tab_canvases = []
         self._tab_frames = {}
@@ -15371,6 +15886,7 @@ class App:
         if not out_dir:
             messagebox.showerror("Output", "Pick an output folder."); return
         dest = self._dest_folder(in_dir, out_dir)
+        self._hide_skip_banner()            # the next run clears it
         self.log.delete("1.0", "end")
         self._logline("Input folder:     " + in_dir)
         self._logline("Output subfolder: " + dest)
@@ -15539,10 +16055,14 @@ class App:
                     # unpacked defensively: an older 5-tuple still finishes
                     # a run, it just writes no data files
                     _, results, skipped, dest, cancelled = item[:5]
-                    self._finish_run(
-                        results, skipped, dest, cancelled,
-                        wrote_reduction=(item[5] if len(item) > 5 else None),
-                        n_defringed=(item[6] if len(item) > 6 else 0))
+                    # landing the run (CSV columns, notes, the trace list)
+                    # blocks the loop; the worker before it does not
+                    with self._busy_cue("Loading the run…"):
+                        self._finish_run(
+                            results, skipped, dest, cancelled,
+                            wrote_reduction=(item[5] if len(item) > 5
+                                             else None),
+                            n_defringed=(item[6] if len(item) > 6 else 0))
                     return
         except queue.Empty:
             pass
@@ -15617,6 +16137,7 @@ class App:
         self._nt_cache.clear()
         self._surf_cache.clear()          # a new load, a new 3D sheet
         self._hide_raw_banner()
+        self._hide_skip_banner()
         raw_only = [r for r in results
                     if not np.isfinite(r["absorbance"]).any()]
         if raw_only:
@@ -15679,11 +16200,11 @@ class App:
         # (F5). Skips are still logged, every one of them; the dialog is
         # for the case that actually wants a decision - a file that looks
         # like it was meant to be a spectrum.
+        # The line above the plot, not a box that stops the program: it
+        # waits there until it is dismissed or the next Run replaces it.
         if skipped and any(self._skip_looks_like_data(s.get("raw", ""))
                            for s in skipped):
-            messagebox.showwarning("Skipped files",
-                                   "%d file(s) were skipped. See the Progress "
-                                   "log for the reasons." % len(skipped))
+            self._show_skip_banner(skipped)
         self._save_settings()
         self._redraw()
         if cancelled:
@@ -19403,6 +19924,55 @@ class App:
             self.root.update_idletasks()
         except (tk.TclError, AttributeError):
             pass
+
+    @contextlib.contextmanager
+    def _busy_cue(self, msg, win=None):
+        """Wait cursor and a short status line around ONE blocking call
+        (a run landing, an export, a figure save, a theme switch).
+
+        Restored in a finally, whatever the call does. Nested cues keep
+        the outer one's text and restore once, at the outer end. Silent
+        while the program is still starting, so it never fights the
+        start-up card."""
+        outer = (getattr(self, "_busy_depth", 0) == 0
+                 and not getattr(self, "_booting", False))
+        saved = []
+        if outer:
+            cw = None
+            try:
+                cw = self.canvas.get_tk_widget()
+            except (AttributeError, tk.TclError):
+                pass
+            for w in (self.root, cw, win):
+                if w is None:
+                    continue
+                try:
+                    saved.append((w, str(w.cget("cursor"))))
+                    w.configure(cursor="watch")
+                except tk.TclError:
+                    pass
+            try:
+                self.status_lbl.configure(text=msg)
+                self._status_shown = msg
+                self.root.update_idletasks()
+            except (AttributeError, tk.TclError):
+                pass
+        self._busy_depth = getattr(self, "_busy_depth", 0) + 1
+        try:
+            yield
+        finally:
+            self._busy_depth = max(0, getattr(self, "_busy_depth", 1) - 1)
+            if outer:
+                for w, cur in saved:
+                    try:
+                        w.configure(cursor=cur)
+                    except tk.TclError:
+                        pass
+                self._status_shown = None
+                try:
+                    self._update_status()
+                except Exception as e:
+                    self._log_fault("busy cue: status", e)
 
     def _end_busy(self):
         """Give the pointer back. The status line is rewritten by
@@ -24399,7 +24969,10 @@ class App:
             pass
         written = []
         try:
-            with _mpl.rc_context(self._export_rc()):
+            # the cue covers the writing only, so an error box never
+            # opens under a wait cursor
+            with self._busy_cue("Saving the figure…"), \
+                    _mpl.rc_context(self._export_rc()):
                 kw = self._export_kwargs()
                 for f in fmts:
                     p = path if f == fmts[0] else stem + "." + f
@@ -25230,9 +25803,12 @@ class App:
             return None
         on, lo, hi = self._crop_nm()
         try:
-            res = self._write_final_csvs(self.results, folder,
-                                         crop_nm=((lo, hi) if on else None),
-                                         analysis=self._analysis_ticks())
+            with self._busy_cue("Writing the data files…",
+                                win=getattr(self, "_export_win", None)):
+                res = self._write_final_csvs(
+                    self.results, folder,
+                    crop_nm=((lo, hi) if on else None),
+                    analysis=self._analysis_ticks())
         except OSError as e:
             self._export_say("Writing failed: %s" % (e,), WARN)
             self._show_status(self._data_status, "export failed", WARN)

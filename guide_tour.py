@@ -1039,6 +1039,29 @@ def open_section(app, tab, key):
     return rec
 
 
+def _lift_simple_view(app):
+    """Show every section for the tour. True when Simple view was on."""
+    try:
+        if not app._simple_on():
+            return False
+        app.simple_view.set(False)
+        app._apply_section_view()
+        return True
+    except Exception:
+        return False
+
+
+def _restore_simple_view(app):
+    """Put Simple view back after the tour, unless the user turned it
+    off on purpose meanwhile (the settings file then says Full)."""
+    try:
+        if app.settings.get("simple_view") and not app._simple_on():
+            app.simple_view.set(True)
+            app._apply_section_view()
+    except Exception:
+        pass
+
+
 def select_tab(app, label):
     nb = getattr(app, "rnotebook", None)
     if nb is None:
@@ -3772,6 +3795,10 @@ class Tour(object):
             except Exception:
                 pass
         self.app._tour = self
+        # The tour walks every section, so it shows them all: Simple view
+        # is lifted for the tour's length (not saved) and comes back at
+        # the end.
+        self._simple_was = _lift_simple_view(self.app)
         self.spot = _Spotlight(self.app)
         self._build_shell()
         # a click on the dimmed area is dead by design - but if a strip
@@ -3806,6 +3833,9 @@ class Tour(object):
         self._kill_card()
         close_settings(self.app)
         self._regrab()
+        if getattr(self, "_simple_was", False):
+            self._simple_was = False
+            _restore_simple_view(self.app)
         if getattr(self.app, "_tour", None) is self:
             self.app._tour = None
         return "break"
