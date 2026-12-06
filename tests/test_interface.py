@@ -238,6 +238,24 @@ def test_export_is_the_primary_button_beside_run(a):
     assert isinstance(a._export_data_btn, ttk.Button)
 
 
+
+@pytest.mark.parametrize("size", ["1024x640", "1280x800", "1600x1000"])
+def test_the_run_label_is_whole_at_every_width(a, size):
+    """At the minimum window Run would be clipped to "Ru"; Open output
+    gives up its words instead, and wide windows keep the long label."""
+    with realized(size):
+        a.root.update()
+        run, opn = a.run_btn, a._openout_btn
+        content = run.winfo_reqwidth() - a._ttk_btn_metrics()[1]
+        assert run.winfo_width() >= content
+        assert run.master is a._export_btn.master is opn.master
+        assert run.master.winfo_height() < 2 * run.winfo_reqheight()
+        text = str(opn.cget("text"))
+        if size == "1024x640":
+            assert text in ("Open", "")
+        else:
+            assert text == "Open output"
+
 # ---------------------------------------------------------- busy cues ---
 def test_the_busy_cue_is_always_given_back(a):
     cw = a.canvas.get_tk_widget()

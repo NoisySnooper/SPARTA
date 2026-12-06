@@ -173,8 +173,8 @@ SETTINGS_PATH = os.path.join(TOOL_DIR, ".sparta_settings.json")
 # from the same folder still finds its own settings.
 LEGACY_SETTINGS_NAME = ".quicklook_settings.json"
 # Where a Tk callback traceback goes when there is no console to print
-# it on. The packaged build is a windowed exe: stderr is a hole, and a
-# callback that died used to take its traceback down with it (R17 F1).
+# it on. The packaged build is a windowed exe: stderr is a hole, so a
+# callback that dies would otherwise take its traceback down with it.
 ERROR_LOG_PATH = os.path.join(TOOL_DIR, "sparta_errors.log")
 FONTS = ["Jost", "Segoe UI", "DejaVu Sans", "DejaVu Serif",
          "Times New Roman", "Arial", "Calibri", "Cambria", "Georgia",
@@ -189,7 +189,7 @@ LEG_OUTSIDE = {"outside right": ((1.02, 1.0), "upper left"),
                "outside top": ((0.5, 1.02), "lower center"),
                "outside bottom": ((0.5, -0.08), "upper center")}
 
-# R17 F3. A formula written over A is raw by design and reads to the user as
+# A formula written over A is raw by design and reads to the user as
 # "the defringe switch does nothing". Said once, here, and printed wherever
 # the program lists the column symbols.
 DF_SYMBOL_NOTE = ("A, S, B and D are the raw channels: the defringed "
@@ -275,10 +275,10 @@ EXPORT_PRODUCT_ORDER = ("absorbance", "defringed", "smoothed",
                         "formula", "cd_tagged")
 EXPORT_PRODUCT_DEFAULTS = {"defringed": True, "smoothed": False,
                            "cd_tagged": False, "formula": False}
-# R20: a ticked product is no longer a file of its own. Three of them add
+# A ticked product is not a file of its own. Three of them add
 # COLUMNS to the trace's own absorbance CSV, in this order, and the fourth
 # (cd_tagged) is a rule about that file's NAME. One CSV per trace, so a
-# folder never holds three spellings of the same measurement again.
+# folder never holds three spellings of the same measurement.
 EXPORT_COLUMN_ORDER = ("defringed", "smoothed", "formula")
 NOTCH_COLUMNS = ("Absorbance_notch", "Background_notch", "Sample_notch")
 SMOOTH_COLUMNS = ("Absorbance_smoothed", "Absorbance_notch_smoothed")
@@ -444,7 +444,7 @@ UI_FONT_SEMI = "Segoe UI"
 # Dyslexia-friendly face: OpenDyslexic (shipped in fonts/, OFL - see
 # fonts/OFL-OpenDyslexic.txt), loaded privately beside Jost. It falls
 # back to Comic Sans MS, which ships with every Windows.
-# v1.4.9 R9a: this face is an App-font choice, not a theme. The
+# This face is an App-font choice, not a theme. The
 # catalogue lives in ui_prefs.APP_FONTS. Add a family by dropping its
 # files in fonts/, listing them here, and adding a row to that table.
 DYS_FONT_FILES = ("OpenDyslexic-Regular.otf", "OpenDyslexic-Bold.otf",
@@ -1192,8 +1192,8 @@ class RoundButton(tk.Canvas):
             return 5
 
     def _label(self):
-        """What is actually DRAWN: the leading space the old tk.Button
-        primaries used as their icon gap is ours to draw now."""
+        """What is actually DRAWN: a leading space meant as the icon gap
+        is dropped, because the gap is drawn."""
         t = self._o["text"] or ""
         if (self._o["image"] is not None
                 and self._o["compound"] in ("left", "right")
@@ -1411,9 +1411,9 @@ THEME_LABELS = {
 }
 # how many of the above are the functional group (the divider goes after).
 # High Contrast and the two Colorblind Safe themes are accessibility
-# themes, so they live above the divider, not with the novelties. The two
-# Dyslexic themes retired in v1.4.9 R9a: the face they carried is an
-# App-font value now (ui_prefs.RETIRED_THEMES migrates a settings file).
+# themes, so they live above the divider, not with the novelties. The
+# retired Dyslexic themes' face is an App-font value
+# (ui_prefs.RETIRED_THEMES migrates a settings file).
 THEME_FUNCTIONAL = 6
 THEME_DIVIDER = "\u2500" * 12
 
@@ -1504,8 +1504,7 @@ class App:
                                     ui_prefs.DEFAULT_APP_FONT))
         # plot background: on = match the interface theme, off = white page.
         # ONE var drives both the quick-access "theme bg" toggle and the
-        # Colors-panel "Tint plot with theme" box (they used to diverge and
-        # only bite in light).
+        # Colors-panel "Tint plot with theme" box, so the two never disagree.
         self.plot_theme_bg = tk.BooleanVar(
             value=bool(self.settings.get("plot_theme_bg", True)))
         self.dark_mode = tk.BooleanVar(value=(_tm != "light"))
@@ -1650,7 +1649,7 @@ class App:
         # composited; re-apply once mapped and shortly after
         # NB: a bind on root fires for EVERY child widget's <Map> (their
         # bindtags include the toplevel) -- re-adding a hidden pane maps
-        # hundreds of widgets and used to re-apply the titlebar for each
+        # hundreds of widgets, so the handler acts on the root's own only.
         root.bind("<Map>",
                   lambda e: (self._apply_titlebar()
                              if e.widget is root else None), add="+")
@@ -1856,7 +1855,7 @@ class App:
         except Exception:
             pass
 
-    # ---- dropdown step arrows: ONE mechanism for every combobox (W1b) ----
+    # ---- dropdown step arrows: ONE mechanism for every combobox ----
     def _step_combo(self, combo, step, subject=None):
         """Walk a readonly combobox one step through the list it is
         SHOWING - a filtered list narrows the arrows with it - skipping
@@ -1946,12 +1945,11 @@ class App:
     def _show_shortcuts_popup(self):
         """F1's shortcut list, in the house guide shape.
 
-        It used to be a `messagebox.showinfo`, which is an OS dialog: no
-        theme, no brand face, a proportional font that broke the aligned
-        key column it is entirely made of, and no way to keep it open
-        beside the window you were learning. It is a help surface like
-        every other now (R4 item 8) - one styled, scrollable, singleton
-        card, classified by the same segmenter the Guide panel uses."""
+        Not a `messagebox.showinfo`: an OS dialog has no theme, no brand
+        face, a proportional font that breaks the aligned key column, and
+        no way to stay open beside the window. This is one styled,
+        scrollable, singleton card, classified by the same segmenter the
+        Guide panel uses."""
         if self._raise_existing("_shortcuts_win") is not None:
             return
         win = tk.Toplevel(self.root)
@@ -1975,9 +1973,9 @@ class App:
         # ("Dbl-click pill Reset that pane...") came out as prose and the
         # key column lost its alignment. Here every line up to the closing
         # note is verbatim, which is what it is.
-        # The closing note is the last blank-line-separated block. It used
-        # to be spotted by its opening bracket, which R12's rewrite took
-        # away - and the note then rendered in the mono key column.
+        # The closing note is the last blank-line-separated block (it has
+        # no opening bracket to spot it by), so it never renders in the
+        # mono key column.
         _lines = SHORTCUTS_TEXT.splitlines()
         _note_at = max((i for i, s in enumerate(_lines) if not s.strip()),
                        default=len(_lines))
@@ -2057,7 +2055,7 @@ class App:
             # Colorblind Safe Dark: the Okabe-Ito palette on a dark
             # ground. Every accent clears 4.5:1 against that ground, so
             # this theme holds the same contrast floor the light one
-            # holds (measured, R9a).
+            # holds (measured).
             "colorblinddark": dict(base="dark", bg="#14171c", fg="#f2f5f8",
                                    field="#1e232b", accent="#56B4E9"),
         }
@@ -2198,8 +2196,8 @@ class App:
                 self._wm_dot.configure(foreground=self._signal_fg())
             except tk.TclError:
                 pass
-        # the Dyslexic themes swap the UI face, and the theme box is sized
-        # from measured text, so its width is a themed asset too (rule 49)
+        # the theme box is sized from measured text, so its width is a
+        # themed asset too (rule 49)
         self._fit_theme_combo()
         _pal = self._section_palette()
         _seen = {}
@@ -2276,6 +2274,7 @@ class App:
         seticon(getattr(self, "_browse_in_btn", None), "folder")
         seticon(getattr(self, "_browse_out_btn", None), "folder")
         seticon(getattr(self, "_openout_btn", None), "folder_open")
+        self._fit_run_row()            # icon and text size move the widths
         seticon(getattr(self, "_copylog_btn", None), "copy")
         seticon(getattr(self, "_expset_btn", None), "share")
         self._sync_collapse_btn()      # label + chevron follow the state
@@ -2343,7 +2342,7 @@ class App:
         try:
             self._refresh_quantity_rows()
         except Exception as _qr_err:
-            # a broken formula list used to disappear here without a word
+            # a broken formula list must not disappear without a word
             try:
                 self._logline("! formula list refresh failed: %r" % _qr_err)
             except Exception:
@@ -2461,11 +2460,10 @@ class App:
         W = 3                                # ~1.5px stroke after downscale
         # run + data table, drawn in BOTH inks (rule 36): the "_w" twin
         # rides the ac1 brand buttons, the plain one rides ordinary chrome.
-        # Only the white pair used to exist, so every plain button the
-        # label map handed a "table" to - "Thickness table...", "Open in
-        # Excel" - wore a white glyph on a light background, which is to
-        # say no glyph at all. The Quick Access function pins need the ink
-        # pair too.
+        # With the white twin alone, a plain button the label map hands a
+        # "table" to ("Thickness table...", "Open in Excel") would wear a
+        # white glyph on a light background. The Quick Access function pins
+        # need the ink pair too.
         for _sfx, _gc in (("_w", "#ffffff"), ("", fg)):
             im, d, sz = new()
             d.polygon([(11, 7), (26, 16), (11, 25)], fill=_gc)
@@ -2721,7 +2719,7 @@ class App:
         d.line([8, 24, 24, 8], fill=fg, width=W + 1)
         keep("cross", im, sz)
         # collapse carets as images: the text glyphs came from two different
-        # fallback fonts and rendered at two sizes. Mustard (ac3) per Nhan.
+        # fallback fonts and rendered at two sizes. Mustard (ac3).
         im, d, _ = new(13)
         d.polygon([(4, 8), (22, 8), (13, 20)], fill=br["ac3"])
         keep("caret_open", im, 13)
@@ -2733,7 +2731,7 @@ class App:
         d.arc([8, 4, 16, 14], start=180, end=360, fill=fg, width=3)
         d.rectangle([5, 11, 19, 21], fill=fg)
         keep("lock", im, 12)
-        # ---- v1.4.8 icon pass -------------------------------------------
+        # ---- icons ----------------------------------------------------------
         # panel-collapse glyphs: a pane rectangle with the folding side
         # filled while that panel is open, hollow once it is hidden
         def panel(name, right, filled):
@@ -3001,7 +2999,7 @@ class App:
 
     def _iconize_buttons(self, root=None):
         """Give in-panel buttons a matching mini icon by their label text
-        (Nhan: iconology for the right-panel settings). Re-attached on
+        (the right-panel settings). Re-attached on
         every theme switch because the icon set is regenerated. `root`
         limits the walk to one window -- a dialog calls it on itself once
         it is built, since it is born long after the last theme switch."""
@@ -3021,7 +3019,7 @@ class App:
              "Smoothing settings…": "gear",
              "Decompression list…": "folder",
              "Delete": "cross", "Clear": "cross",
-             # v1.4.8 icon pass: one glyph per obvious verb, nothing more
+             # one glyph per obvious verb, nothing more
              "Rescan": "refresh",
              "New…": "plus",
              "Edit…": "pencil", "View": "eye",
@@ -3068,7 +3066,7 @@ class App:
         it, so the strip's height never moves.
 
         The same pass drops sv_ttk's ``Notebook.border`` element from the
-        TNotebook layout (R2 item 4): that sprite drew a thin gray ring
+        TNotebook layout: that sprite drew a thin gray ring
         around the whole settings panel that read as default-ttk chrome
         next to the flat tab strip and the sections' own ink rules. The
         panel edge is flat now, and the border sprite's 5 px of inner
@@ -3120,8 +3118,7 @@ class App:
         switch (which regenerates the glyphs) and a text-size change (which
         goes through `_apply_brand`) both re-fit.
 
-        Comfort has a floor now too (R2 item 3, the bunched-strip
-        screenshot): with less than `comfort` px of air per tab side, two
+        Comfort has a floor too: with less than `comfort` px of air per tab side, two
         neighbouring icon+label pairs read as one run of text. Air is
         bought in this order - the 12 px glyph twins first ("prefer
         slightly smaller tab glyphs over cramping"), the type size only
@@ -3129,7 +3126,7 @@ class App:
         candidate whose per-side air clears the comfort floor wins; when
         none does, the airiest one wins, floored at 1 px, so the no-clip
         guarantee (the fitted strip never asks for more room than there
-        is) holds exactly as before. All of it is derived, never
+        is) always holds. All of it is derived, never
         switched: the moment there is room again the tabs are back to
         the full glyphs at `_body_size + 1`."""
         nb = getattr(self, "rnotebook", None)
@@ -3269,8 +3266,8 @@ class App:
     def _sync_panel_btns(self):
         """Icon + tooltip for the two panel-collapse buttons. The glyph is
         a pane rectangle with the folding side filled while that panel is
-        open; the tooltip carries the words the buttons used to spell out
-        (those labels cost the top bar room it did not have at 1920)."""
+        open; the tooltip carries the words (labels would cost the top bar
+        room it does not have at 1920)."""
         ic = getattr(self, "_icons", {})
         for btn, tip, base, shown, on_txt, off_txt in (
                 (getattr(self, "left_btn", None),
@@ -3336,7 +3333,7 @@ class App:
 
     def _raise_existing(self, attr):
         """The one way an app dialog answers a second open request (the
-        fringe workbench's pattern, W1b): clicking again NEVER spawns a
+        fringe workbench's pattern): clicking again NEVER spawns a
         twin - the existing window is un-minimised, raised and focused,
         and the caller returns it. A dead window clears the attribute
         and returns None: build fresh."""
@@ -4133,7 +4130,7 @@ class App:
     def _F(self, delta=0, weight="normal", mono=False, semi=False):
         """Shared font at body size + delta. Widgets built with these are
         reconfigured in place by _apply_style_fonts, so everything follows
-        the App-text-size control (the old literal sizes did not)."""
+        the App-text-size control (literal sizes would not)."""
         if weight == "underline":
             weight, ul = "normal", True
         else:
@@ -4145,10 +4142,6 @@ class App:
             self._scaled_fonts[key] = f
             self._conf_scaled(key, f)
         return f
-
-    # The retired Dyslexic theme keys. v1.4.9 R9a moved their face into
-    # the App-font picker, so no theme switches the typeface any more.
-    DYS_THEMES = tuple(ui_prefs.RETIRED_THEMES)
 
     def _dys_on(self):
         """True while the App font is the dyslexia-friendly face."""
@@ -4205,7 +4198,7 @@ class App:
         narrow windows: it stays centered while there is room, then slides
         left of Undo, always leaving NUKE_AIR of clear air.
 
-        R4: this runs from a <Configure> handler and PLACES a widget, which
+        This runs from a <Configure> handler and PLACES a widget, which
         posts another <Configure>. The loop settles today only because x
         stops moving. Re-writing a placement the button already has is what
         keeps the loop alive for a frame longer than it needs, so a pass
@@ -4835,7 +4828,7 @@ class App:
             pass
 
     def _toggle_dark(self):
-        # A session or a project written before v1.4.9 R9a can still
+        # A session or a project written before v1.4.9 can still
         # name a retired Dyslexic theme. Map it here, the one choke
         # point every theme write passes through, and the write
         # re-enters with a live key and the dyslexia-friendly font.
@@ -4854,7 +4847,7 @@ class App:
             with self._busy_cue("Switching the theme…"):
                 self._toggle_dark_inner()
         except Exception as e:
-            # a mid-switch failure used to die silently in the var trace
+            # a mid-switch failure must not die silently in the var trace
             # and leave the app half-themed (unreadable fields)
             try:
                 self._logline("! theme switch failed midway: %r" % e)
@@ -5372,13 +5365,13 @@ class App:
             col.setdefault("Reference lines", col["Reference guides"])
             col.pop("Reference guides", None)
         if isinstance(col, dict) and "3D shape" in col:
-            # v1.4.9 R2: the Export section "3D shape" is "3D Printing"
+            # The Export section "3D shape" is "3D Printing"
             # now (the waterfall MODE keeps the old name), so a
             # folded section stays folded across the rename.
             col.setdefault("3D Printing", col["3D shape"])
             col.pop("3D shape", None)
         if isinstance(col, dict) and "Waterfall (2D / 3D plotting)" in col:
-            # v1.4.9 R9a: the Plot section is 'Stacked & 3D' now, so a
+            # The Plot section is 'Stacked & 3D' now, so a
             # folded section stays folded across the rename. The
             # wf_mode setting key is untouched: this is display only.
             col.setdefault("Stacked & 3D",
@@ -5400,7 +5393,7 @@ class App:
                     if "Export" in _seq and "Data files" not in _seq:
                         _seq.insert(_seq.index("Export") + 1, "Data files")
                     _so[_cat] = _seq
-        # v1.4.9 R9a: the two Dyslexic themes retire. The face they
+        # The two Dyslexic themes retire. The face they
         # carried is an App-font value, so a settings file that names
         # one keeps the face and takes the nearest live palette.
         _oldth = self.settings.get("theme")
@@ -5412,7 +5405,7 @@ class App:
         fp = self.settings.get("fig_preset_default")
         if fp in JOURNAL_ALIASES:
             self.settings["fig_preset_default"] = JOURNAL_ALIASES[fp]
-        # d3 keys (v1.4.9 W1c) -- user furniture, exactly like the
+        # d3 keys -- user furniture, exactly like the
         # collapsed states: which controls the Quick Access strip shows,
         # and each tab's dragged section order. Settings on purpose,
         # never presets (rule 30: presets carry figure state; applying a
@@ -5423,12 +5416,12 @@ class App:
             self.settings["qa_funcs"] = list(self.QA_FUNCS_DEFAULT)
         if not isinstance(self.settings.get("section_order"), dict):
             self.settings["section_order"] = {}
-        # b keys -- fringe workbench defaults (v1.4.9). Additive and
+        # b keys -- fringe workbench defaults. Additive and
         # versioned under the fr_ prefix, so a settings file written
         # by any earlier build still resolves.
         for _bk, _bv in fringe_panel.SETTINGS_DEFAULTS.items():
             self.settings.setdefault(_bk, _bv)
-        # c keys -- the series level (v1.4.9): the per-dataset
+        # c keys -- the series level: the per-dataset
         # decompression lists, the multiscale-variance error-bar
         # switch, and the Results-vs-pressure view's own state.
         # Additive under the same fr_ prefix, and defaulted here so
@@ -5439,7 +5432,7 @@ class App:
                 _ck, (dict(_cv) if isinstance(_cv, dict)
                       else list(_cv) if isinstance(_cv, list)
                       else _cv))
-        # v1.4.9 R13: the Graphics dial absorbs 'Surface detail'. The
+        # The Graphics dial absorbs 'Surface detail'. The
         # old key converts once, and the log says what it became.
         self._gfx_migrated = []
         if ("wf3d_graphics" not in self.settings
@@ -5449,7 +5442,7 @@ class App:
             self.settings["wf3d_graphics"] = _nd
             self._gfx_migrated.append(
                 "Surface detail '%s' -> Graphics '%s'" % (_od, _nd))
-        # v1.4.9 R14: the top notch 'rich' is called 'best'. _gfx_pick
+        # The top notch 'rich' is called 'best'. _gfx_pick
         # reads an unknown notch as medium, so a stored value and every
         # saved preset convert here, once, and the log says so.
         _gr = str(self.settings.get("wf3d_graphics", ""))
@@ -5487,7 +5480,7 @@ class App:
     def _migrate_defringe(self):
         """Fold the retired Defringe section's values into the workbench.
 
-        v1.4.9 R10: the standalone Defringe card is gone and the fringe
+        The standalone Defringe card is gone and the fringe
         workbench owns every defringe parameter, so a settings file
         written by an earlier build hands its four values over ONCE and
         is never read for them again. The rules:
@@ -5575,7 +5568,7 @@ class App:
         try:
             self.settings.update(in_dir=self.in_var.get(),
                                  out_dir=self.out_var.get())
-            # atomic write: a crash mid-write can no longer corrupt settings
+            # atomic write: a crash mid-write cannot corrupt settings
             tmp = SETTINGS_PATH + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self.settings, f, indent=2)
@@ -5618,14 +5611,12 @@ class App:
         vchip.bind("<Button-1>", lambda e: self._about())
         Tooltip(vchip, "About this build (click).")
         # icon buttons: the pane glyph says which side folds, the tooltip
-        # carries the words the labels used to spell out. The bare arrow is
-        # only what shows if PIL is missing and there is no icon set.
+        # carries the words. The bare arrow only shows if PIL is missing
+        # and there is no icon set.
         # The pair lives together at the FAR RIGHT of the bar, in the
         # order the panels sit on screen: the left-panel control first,
         # the right-panel control outermost, so each glyph still points at
-        # what it folds. Splitting them (left button parked beside the
-        # wordmark) left a lone unlabelled glyph crowding the logo; Nhan
-        # asked for it back on the right. Mapping and icons unchanged.
+        # what it folds. The logo side of the bar stays clean.
         self.right_btn = ttk.Button(top, text=">",
                                     command=self._toggle_right)
         self.right_btn.pack(side="right")
@@ -5703,8 +5694,7 @@ class App:
         Tooltip(self._tools_btn, TOOLS_TIP)
         # NUKE: hard session reset, centered prominently on the top bar
         # drawn like the other primaries (same 4 px corners) but keeping
-        # its deliberate fixed 13 pt siren-red look; the 2 px darker edge
-        # replaces the old relief="raised" bd=2
+        # its deliberate fixed 13 pt siren-red look, with a 2 px darker edge
         self.nuke_btn = RoundButton(
             top, app=self, text="\u2622  NUKE", command=self._nuke,
             bg="#c0392b", fg="white", activebackground="#e74c3c",
@@ -5878,8 +5868,8 @@ class App:
 
         Default: LIVE resize, throttled to SASH_LIVE_MS. One sash_place
         relays out ~1000 widgets and resizes the matplotlib canvas, so
-        doing it per motion event was the lag the dividers used to have;
-        5 updates a second still reads as live.
+        doing it per motion event lags; 5 updates a second still reads as
+        live.
         Performance mode: zero relayout while dragging - only the ghost
         guide moves, and the sash is placed once on release."""
         try:
@@ -6119,6 +6109,7 @@ class App:
         self._openout_btn = ttk.Button(brow, text="Open output",
                                        command=self._open_output)
         self._openout_btn.pack(side="right", padx=(PAD_X, 0))
+        Tooltip(self._openout_btn, "Open the output folder.")
         # Export is the main action once a Run has landed, so it wears
         # the primary style beside Run; Open output stays a plain button
         self._export_btn = self._brand_button(brow, "Export\u2026",
@@ -6126,6 +6117,7 @@ class App:
         self._export_btn.pack(side="right", padx=(PAD_X, 0))
         Tooltip(self._export_btn, EXPORT_DATA_TIP)
         self.run_btn.pack(side="left", fill="x", expand=True)
+        brow.bind("<Configure>", lambda e: self._fit_run_row())
 
 
         lrow = ttk.Frame(p); lrow.pack(fill="x", pady=PAD_ROW)
@@ -6146,9 +6138,8 @@ class App:
                 "defringe still apply live.")
 
         # Auto rescan (the unattended version of the Rescan button above)
-        # now lives in the Plot-mode box on the right, under the experiment
-        # Variable row - see _build_right. Only the widgets moved: the
-        # timer, the F5 binding and the SETTINGS keys are unchanged.
+        # lives in the Plot-mode box on the right, under the experiment
+        # Variable row - see _build_right.
 
         self.run_prog = ttk.Progressbar(p, mode="determinate")
         # packed only while a run is active (idle it was just a horizontal
@@ -6185,7 +6176,7 @@ class App:
         hdr = ttk.Frame(gf); hdr.pack(fill="x", pady=PAD_ROW)
         self._lbl(hdr, text="View").pack(side="left")
         _views = list(self._ref_views().keys()) + ["My notes"]
-        # R20 2.4: My notes is what a FIRST launch opens on (the box is a
+        # My notes is what a FIRST launch opens on (the box is a
         # scratchpad first and a manual second); the last pick is still
         # remembered, so only a settings file with no ref_view sees this.
         _v0 = self.settings.get("ref_view", "My notes")
@@ -6285,7 +6276,7 @@ class App:
 
     def _queue_ui_size(self, manual=False):
         """Debounced apply. A spinbox arrow auto-repeats while the (slow)
-        font sweep runs, which used to land 3 steps per click; the change
+        font sweep runs, which would land 3 steps per click; the change
         is applied once, shortly after the clicks stop."""
         if manual:
             self._ui_font_auto = False
@@ -6329,7 +6320,7 @@ class App:
         """Unmap the three-pane tree for the duration of a batch of global
         font / ttk-style writes. Returns True when the caller must thaw.
 
-        MEASURED (v1.4.9, 1274-widget tree): a write to ANY named font or
+        MEASURED (1274-widget tree): a write to ANY named font or
         ttk style font invalidates the whole tree, and ONE relayout of
         this tree costs 2-3 s -- a write that changes nothing still costs
         1.6-2.2 s, because Tk does not short-circuit no-op style writes.
@@ -6342,11 +6333,11 @@ class App:
         (verified), so nothing moves under the user that would not have
         moved anyway.
 
-        R15-F/P2: the freeze only pays off while NOTHING flushes between
-        it and the thaw. _log_action -> _logline -> _ui_breathe used to
-        call update_idletasks in the middle of the batch, which cashed the
-        whole invalidation in while the tree was still unmapped and then
-        left the remap to pay again. The counter set here is what
+        The freeze only pays off while NOTHING flushes between it and the
+        thaw. _log_action -> _logline -> _ui_breathe would call
+        update_idletasks in the middle of the batch, cashing the whole
+        invalidation in while the tree is still unmapped and leaving the
+        remap to pay again. The counter set here is what
         _ui_breathe reads to hold off; the thaw owns the one flush.
         """
         pw = getattr(self, "pw", None)
@@ -6419,7 +6410,7 @@ class App:
                 pass
         self._apply_style_fonts()
         # the Guide box's verbatim face is a family + an absolute size, so
-        # it cannot follow through _F: re-derive it here (R4 item 3)
+        # it cannot follow through _F: re-derive it here
         try:
             self.ref.configure(font=self._guide_mono_font())
             self._retint_ref()
@@ -6486,11 +6477,10 @@ class App:
         setting - the box's zoom, in points.
 
         The gear is RELATIVE, and that is what makes both size controls
-        work at once (R4 item 3). W1b restyled the box so prose came from
-        the app's scaled fonts and only the verbatim blocks kept the
-        gear's font: the app-wide Text size control moved the
-        prose, but the Size spinbox an arm's length from the text moved
-        nothing you could see. Reading the gear as an offset instead of an
+        work at once. Prose comes from the app's scaled fonts and only the
+        verbatim blocks keep the gear's font, so an absolute gear would
+        move nothing you can see while the app-wide Text size control
+        moves the prose. Reading the gear as an offset instead of an
         absolute keeps the app-wide size meaningful (gear at 9 = exactly
         the app size) AND gives the box a local zoom that stacks on top of
         it, the way a browser's per-page zoom stacks on its default font.
@@ -6504,7 +6494,7 @@ class App:
 
     def _retint_ref(self):
         """Style the Guide box like every other guide surface (the fringe
-        side guide's tag scheme, W1b): prose in the app body face,
+        side guide's tag scheme): prose in the app body face,
         ALL-CAPS headings in the lifted signal accent, verbatim blocks in
         the gear's mono font and the VALUE tone. Re-derived per theme
         from _apply_brand; tags without an explicit foreground keep
@@ -6536,19 +6526,16 @@ class App:
         indented aside, and verbatim blocks in mono at the VALUE tone
         (rule 65). Every guide surface in the program is tagged this way -
         the Guide panel, the [?] boxes and every dialog's Guide card - so
-        there is one place a rendering rule can be wrong (R4 item 8).
+        there is one place a rendering rule can be wrong.
 
         delta shifts the whole box by that many points; mono_font
         overrides the verbatim face (the Guide panel's gear sets its own).
 
-        R20 fixed three things Nhan photographed. A wrapped list item lost
-        its hanging indent, because 'i' carried one flat 10 px margin
-        whatever depth the item sat at: the ladder i0..i12 hangs each
-        paragraph off its OWN depth instead. A table sat tight against the
-        prose under it, because 'm' carried no spacing3: it now breathes
-        like 'b'. And a paragraph break was a full blank body line stacked
-        on top of the spacing3 above it, an uneven double gap: 'gap' is
-        now a half-height spacer line of its own.
+        A wrapped list item hangs off its OWN depth: the ladder i0..i12,
+        not one flat margin. 'm' carries spacing3 like 'b', so a table
+        never sits tight against the prose under it. A paragraph break is
+        'gap', a half-height spacer line, not a full blank body line
+        stacked on the spacing3 above it.
         """
         body = self._F(delta)
         try:
@@ -6656,7 +6643,7 @@ class App:
         which is what makes a wrapped line hang under the item's first one
         rather than run back to the left margin. An 'i' row with no
         leading spaces is the caller's plain aside and takes the two-space
-        rung, the depth the flat 10 px margin used to stand for.
+        rung.
         """
         for _tag, _text in rows:
             s = _text or ""
@@ -6673,10 +6660,8 @@ class App:
         compiled built-ins (Absorbance reference, Panel guide), or a
         loader without the segments contract.
 
-        This used to be a second, looser classifier, and the two drifted:
-        it froze every six-space line in mono, flattened every indent to
-        one column-0 paragraph, and ran a hanging list together into a
-        wall. Since R20 it is guide_tour's own classifier, so the built-in
+        It is guide_tour's own classifier, not a second, looser one that
+        could drift, so the built-in
         views and the files on disk get the same headings, the same
         verbatim blocks and the same hanging items - which is what lets
         _guide_tags hang a wrapped line off the item's own depth wherever
@@ -6764,7 +6749,7 @@ class App:
             self._notes_quiet_modified()
             return  # stays editable
         # through the shared filler, not a second copy of its loop: the
-        # hanging indents and the half-height gap of R20 3b are IN that
+        # hanging indents and the half-height gap are IN that
         # helper, and the Guide panel is the surface they were drawn for
         self._guide_fill(self.ref, self._ref_segments(kind))
         self.ref.config(state="disabled")
@@ -7208,14 +7193,11 @@ class App:
 
         The workbench cards are lazy (see _init_fringe): they cost
         every later font and theme pass, so they are not built until
-        someone asks for them.  Until now the only thing that asked was
-        the centre view switch - so a user who simply clicked the Fringe
-        tab got an empty page, which is exactly what "where did all the
-        defringe stuff go?" was looking at (Nhan, R5 item 5).  Selecting
-        the tab is just as clear a request as flipping the view, so it
-        builds here too; the startup saving is untouched, because nobody
-        pays until they look.  Since R10 the tab has nothing BUT these
-        cards, so waking it here is what makes the tab exist at all.
+        someone asks for them. The centre view switch asks, and selecting
+        the tab is just as clear a request, so it builds here too; the
+        startup saving is untouched, because nobody pays until they look.
+        The tab has nothing BUT these cards, so waking it here is what
+        makes the tab exist at all.
 
         Late-born cards register through the same _group / _collapsible
         path as every other section, so section order, header parity and
@@ -7278,8 +7260,8 @@ class App:
         but a window parked past the monitor edge - or any page the
         compositor never asks to repaint - gets no Expose, and the page
         comes back short (the LAST sections cut off: Formulas on the
-        Data tab) or empty. R1a met the same hidden-state staleness in
-        the tab STRIP (_on_rnb_configure); this is the page-content
+        Data tab) or empty. _on_rnb_configure handles the same
+        hidden-state staleness in the tab STRIP; this is the page-content
         half. Rewriting the scrollregion through a different value
         forces the canvas through a full re-lay of its window item,
         which re-maps and re-sizes the content frame even without an
@@ -7307,9 +7289,8 @@ class App:
         room, and the mouse wheel bound to the region.
 
         Returns the inner frame - pack content into it exactly as you
-        would into `parent`. This is the house answer to R4 item 2: a
-        container that can outgrow its window must be able to scroll, or
-        the rows past the fold are simply unreachable.
+        would into `parent`. A container that can outgrow its window must
+        be able to scroll, or the rows past the fold are unreachable.
         """
         host = ttk.Frame(parent)
         cv = tk.Canvas(host, highlightthickness=0, bd=0,
@@ -7400,7 +7381,7 @@ class App:
         # A dialog is never bigger than the window it belongs to. The
         # Smoothing panel came out 1260 x 970 over a 1400 x 860 app
         # window, which on a 1366 x 768 laptop puts its Cancel / Apply
-        # bar below the bottom of the screen (F12). The floor keeps a
+        # bar below the bottom of the screen. The floor keeps a
         # deliberately tiny main window from crushing its own dialogs.
         try:
             rw, rh = self.root.winfo_width(), self.root.winfo_height()
@@ -7416,7 +7397,7 @@ class App:
 
         _dialog_size can only guess: it runs before a single widget of
         the dialog exists. Smoothing asked for 126 x 97 em and got
-        1260 x 970 px for content that measured 944 x 330 (F12). This is
+        1260 x 970 px for content that measured 944 x 330. This is
         the correction, and it only ever shrinks -- never below the
         window's own minsize, which is where each dialog states the
         room its scroll hosts still want."""
@@ -7437,7 +7418,7 @@ class App:
         """Size a dialog to what it actually asks for, capped at a share of
         the screen. Content shorter than the cap gets a window that ends
         under its own last row; content taller gets the cap, and its
-        scroll host does the rest (R4 item 2)."""
+        scroll host does the rest."""
         try:
             win.update_idletasks()
             w = win.winfo_reqwidth() + int(pad_w)
@@ -7547,7 +7528,7 @@ class App:
         """A muted line of copy that spans the whole width it is given.
 
         A fixed wraplength leaves a dead column of empty ground beside
-        the text (Nhan, R14 A4). This label fills its row and re-wraps
+        the text. This label fills its row and re-wraps
         at whatever width the row hands it."""
         kw.setdefault("foreground", MUTED)
         kw.setdefault("justify", "left")
@@ -7570,9 +7551,9 @@ class App:
         """Give a status label its text, and its ROW only while it has one.
 
         A status line born packed holds a row of empty ground for the whole
-        session, which is what made the gap under EXPORT > DATA FILES and
-        EXPORT > 3D PRINTING wider than every other section gap (R20 2.5).
-        Every status label goes through here instead: text packs it at the
+        session, which would make the gap under EXPORT > DATA FILES and
+        EXPORT > 3D PRINTING wider than every other section gap. Every
+        status label goes through here instead: text packs it at the
         pack options it carries in `_status_pack`, empty text takes it back
         out. `foreground` may be a role token (STATE, WARN) or a colour, and
         is left alone when it is None. Safe on a label that was never built.
@@ -7600,7 +7581,7 @@ class App:
         2D, 3D, Legend, Reference lines and Presets all drew this by hand at
         three different type sizes; they all come through here now.
 
-        The line is centered across the row (R14 A2, Nhan): a sub-heading
+        The line is centered across the row: a sub-heading
         reads as the cap of the block under it, and centering separates it
         from the left-aligned label column of the rows themselves. Card
         titles and section titles keep their own alignment."""
@@ -7624,7 +7605,7 @@ class App:
         # (2, 7) is the ONE section spacing: _reorder_sections repacks the
         # ordered sections at it, so a section born outside the order list
         # (the lazily built Fringe cards) must start there too, or it
-        # stands 5 px prouder than every neighbour (R2 header audit)
+        # stands 5 px prouder than every neighbour
         cont = ttk.Frame(parent); cont.pack(fill="x", pady=(2, 7))
         hdr = ttk.Frame(cont); hdr.pack(fill="x")
         caret = self._lbl(hdr, text="\u25bc", width=3,
@@ -7694,10 +7675,9 @@ class App:
 
         The theme passes (_recolor_accents, _apply_brand) walk
         _collapsibles, so a section born AFTER the last pass - the five
-        Fringe cards build lazily on first activate - kept its build-time
-        colors: text-square marker in ac2, plain title, ink rule, amid a
-        parade theme's tinted neighbours ("headers aren't colored like
-        the rest", R2 audit). This reproduces the net result of a full
+        Fringe cards build lazily on first activate - would keep its
+        build-time colors amid a parade theme's tinted neighbours. This
+        reproduces the net result of a full
         pass for one rec: caret image per collapse state, sec:: marker
         glyph (or ac2), parade tint on title / rule / caret where the
         theme has a parade, and title_rest so the hover in-out restores
@@ -8280,8 +8260,8 @@ class App:
 
         A row that packs itself on demand aims at a neighbour. The aim
         holds only while the anchor is packed: `before=` a widget that
-        is not packed is a TclError, and that used to swallow the whole
-        pack call and lose the row. So: aim at the anchor while it is
+        is not packed is a TclError, which would swallow the whole pack
+        call and lose the row. So: aim at the anchor while it is
         packed, else pack plainly."""
         try:
             if (anchor is not None and anchor.winfo_exists()
@@ -8360,11 +8340,10 @@ class App:
         Tk measures a combobox's `width` in zero-glyph widths, and a
         proportional face makes that a bad proxy for a real string: at the
         brand face, 16 zeroes is half again the width the longest theme
-        name needs, and that slack was pure top-bar real estate (R4 item
-        4). Measuring the widest label and converting it back into zero
+        name needs, and that slack is pure top-bar real estate. Measuring the widest label and converting it back into zero
         widths spends exactly the room the text needs, plus `pad` for the
-        selection highlight. Re-run whenever the type changes: the
-        Dyslexic themes swap the face and every text size moves it.
+        selection highlight. Re-run whenever the type changes: the App
+        font swaps the face and every text size moves it.
         """
         try:
             f = self._combo_font()
@@ -8528,8 +8507,7 @@ class App:
         ttk.Separator(box, orient="horizontal").pack(fill="x", pady=(0, 4))
 
         # App font: the UI typeface, and the place a user goes looking
-        # for the dyslexia-friendly face the retired themes used to
-        # carry. The list holds only the families this machine can draw.
+        # for the dyslexia-friendly face. The list holds only the families this machine can draw.
         r = self._settings_row(box, "Font")
         _fvals = _font_choices()
         if self.app_font.get() not in _fvals:
@@ -8694,8 +8672,8 @@ class App:
         self.canvas.get_tk_widget().pack(side="top", fill="both", expand=True)
         # debounce the backend's per-<Configure> full redraw: dragging a
         # sash / hiding a pane fires a storm of Configure events and each
-        # one repainted the whole figure. The figure is repainted ONCE,
-        # when the drag pauses; the old picture stays on screen meanwhile
+        # one would repaint the whole figure. The figure is repainted ONCE,
+        # when the drag pauses; the last picture stays on screen meanwhile
         # and the panes themselves stay instant.
         #
         # "Paused" is a quiet time since the last Configure of the canvas
@@ -8793,11 +8771,10 @@ class App:
         self.canvas.mpl_connect("scroll_event", self._on_scroll)
         self.canvas.mpl_connect("pick_event", self._on_pick)
         self._build_drawer(self._center_pw)   # drawer is a pane, added on toggle
-        # bottom bar, ONE line (R4 item 1). The view buttons used to sit on
-        # a row of their OWN under the status line, which cost the figure a
-        # whole row of height for four small buttons; the status line has
-        # dead air between "shown: n/n" and the cursor readout, and that is
-        # where they live now. Pack order IS clip order (rule 13): the
+        # bottom bar, ONE line. The view buttons sit in the status line's
+        # dead air between "shown: n/n" and the cursor readout rather than
+        # on a row of their own, which would cost the figure a whole row of
+        # height for four small buttons. Pack order IS clip order (rule 13): the
         # fixed-size buttons and the readout go first, so the status text -
         # packed last, the one stretchy child - is the only thing that gives
         # on a narrow window (rule 14: info text may truncate, buttons may
@@ -8820,11 +8797,9 @@ class App:
         # ("x = -12345.678    y = -1.2345") without clipping its left
         # end, and _fit_center_bar decides the row split on that RESERVE
         # whether or not the pointer is on the plot -- so the bar still
-        # cannot re-split under the cursor (R4 item 1). What changed in
-        # R6a is that an EMPTY readout no longer sits on 30 columns of
-        # air: that was 300 px the status line never got back, and it is
-        # why the line had LESS room at 1920 in one row than at 1400 in
-        # two (F1). It collapses when it is silent and the status line
+        # cannot re-split under the cursor. An EMPTY readout does not sit
+        # on 30 columns of air (300 px the status line would never get
+        # back): it collapses when it is silent and the status line
         # spreads into it.
         self.cursor_lbl = self._lbl(brow1, text="", foreground=VALUE,
                                     width=0, anchor="e",
@@ -8898,7 +8873,7 @@ class App:
 
         Width follows the content, so an empty readout costs nothing;
         the row-split decision still measures the full reserve, so the
-        bar cannot change shape under the pointer (F1)."""
+        bar cannot change shape under the pointer."""
         lab = getattr(self, "cursor_lbl", None)
         if lab is None:
             return
@@ -8957,11 +8932,9 @@ class App:
     def _apply_status_text(self, avail=None):
         """Put as much of the status line on screen as the room allows.
 
-        It used to be a hard clip mid-word, and the two things a run
-        reports about ITSELF -- shown and skipped -- sit at the end of
-        the line, so they were the first casualties and the skip count
-        was never seen again once the warning was dismissed (F1). The
-        counts are ring-fenced now: the preset name gives way first,
+        The two things a run reports about ITSELF -- shown and skipped --
+        sit at the end of the line, so a plain clip would cut them first.
+        The counts are ring-fenced instead: the preset name gives way first,
         middle-elided so both its ends survive, then the tab name, then
         the head of the line as a whole. The tooltip carries the
         untouched sentence whenever anything was cut."""
@@ -9033,22 +9006,21 @@ class App:
         """One row while everything fits; the status line drops to a row of
         its own when it does not, and always says as much as it can.
 
-        R4 item 1 moved the view buttons up into the status row's dead
-        air, which buys the figure ~19 px of height. On a wide window
+        The view buttons sit in the status row's dead air, which buys the
+        figure ~19 px of height. On a wide window
         that air is real. On a 1366-wide laptop, with the panes open and
         a long journal preset in the text, it is not: measured, the
         toolbar, the cursor readout and Data table leave 37 px for a
         542 px status line, and rule 14's "info text may truncate" was
         never meant to mean "vanish". So the split is decided from
         measured widths, every resize and every status update. Wide
-        windows keep the taller plot; narrow ones fall back to exactly
-        the two-row bar that shipped before, which is never worse than
-        where they started.
+        windows keep the taller plot; narrow ones fall back to a two-row
+        bar.
 
         The decision uses the cursor readout's RESERVE rather than its
         live width, so it is the same whether or not the pointer is over
         the plot; the room handed to _apply_status_text is the live one,
-        so a silent readout is 300 px the status line gets to use (F1).
+        so a silent readout is 300 px the status line gets to use.
         """
         row = getattr(self, "_center_bar", None)
         srow = getattr(self, "_center_status_row", None)
@@ -9080,11 +9052,10 @@ class App:
             floor = min(need, self._em() * 22)
             split = (w - fixed) < floor
             # NOT re-decided on "would a whole row finish the sentence?":
-            # R4 item 1 traded that row for 19 px of figure and pinned the
-            # trade in a test ("a long status TRUNCATES on a wide window -
-            # it does not force a second row"). The room the one row hands
-            # over is what R6a fixed instead, by giving the silent cursor
-            # readout back: 333 px -> 574 px at 1920 (F1).
+            # that row is traded for 19 px of figure, and a test pins it
+            # ("a long status TRUNCATES on a wide window - it does not
+            # force a second row"). The silent cursor readout gives its
+            # room back instead: 333 px -> 574 px at 1920.
             if split != bool(getattr(self, "_bar_split", False)):
                 self._bar_split = split
                 st.pack_forget()
@@ -9118,7 +9089,7 @@ class App:
         def mk(key, text, cmd, tip):
             # text buttons carry a left icon; blank text = square icon-only.
             # Compact.TButton, not the stock tier: these four sit ON the
-            # status line now (R4 item 1) and the stock (10, 5) padding
+            # status line now and the stock (10, 5) padding
             # spent 242 px of a 614 px centre pane on four small tools,
             # which is what forced the status text onto its own row at
             # 1400. The compact tier is the same glyphs at the padding the
@@ -9210,7 +9181,7 @@ class App:
         self._drawer_combo.pack(side="left")
         # no step arrows here: measured 436 px of header at the default
         # window - label + combo + the two checkbuttons already fill it,
-        # and a cramped row gets nothing (W1b audit)
+        # and a cramped row gets nothing
         self._drawer_combo.bind("<<ComboboxSelected>>",
                                 lambda e: self._refresh_drawer())
         self.drawer_defr = tk.BooleanVar(value=False)
@@ -10028,7 +9999,7 @@ class App:
 
     def _surf_fill_kw(self):
         """underside_kw for the drawn 3D shape: what colour its walls and
-        base take (R4 item 7, the Fill color row).
+        base take (the Fill color row).
 
         'auto' hands nothing over, so export3d keeps its own rule - the
         surface's edge colours dimmed, which is the only setting where the
@@ -10084,7 +10055,7 @@ class App:
         436 px the Pressure label and four Z ticks ran off the right
         edge and the wavelength ticks off the left, in the 3D ridge and
         the 3D shape alike, and pulling the right margin all the way to
-        0.78 only moved the clipping to the other side (F11). Bringing
+        0.78 only moved the clipping to the other side. Bringing
         the projected scene in is the one lever that moves the labels
         with it. The ramp was swept against the rendered ink, not
         guessed: with the margins above, 700 px is the first width where
@@ -10100,11 +10071,11 @@ class App:
             return 1.0
         return max(0.55, w / float(self.WF3D_FIT_W))
 
-    # ---- the Graphics dial (R13) ----------------------------------------
+    # ---- the Graphics dial ----------------------------------------
     # One knob for quality against speed. Each notch carries two numbers:
     # the quad budget of the drawn surface and the quad budget of the
-    # stand-in an orbit draws. R14: antialiasing left the dial and became
-    # its own checkbox, because it is a look, not a quality step -- see
+    # stand-in an orbit draws. Antialiasing is its own checkbox, not a
+    # notch, because it is a look, not a quality step -- see
     # _gfx_aa. Measured on the 19-trace Y04 series, 3D shape, legend
     # off, at 436 px of figure width:
     #   notch    cells   quads   full frame   draft   orbit
@@ -10126,7 +10097,7 @@ class App:
            "medium": {"cells": 8000, "draft": 1000},
            "high": {"cells": 14850, "draft": 1500},
            "best": {"cells": 50000, "draft": 2000}}
-    # v1.4.9 R14: the top notch was called 'rich'. A stored value, a saved
+    # The top notch was once called 'rich'. A stored value, a saved
     # preset and a session file all convert through this map, because
     # _gfx_pick reads an unknown notch as medium.
     GFX_RENAMED = {"rich": "best"}
@@ -10163,25 +10134,23 @@ class App:
                 return self.GFX_CAP
         return v
 
-    def _gfx_aa(self, draft=False):
+    def _gfx_aa(self):
         """True while the user asks for antialiased surface polygons.
 
-        v1.4.9 R14: this was a per-notch flag on the Graphics dial. It is
-        a checkbox now, and it reads the same for the full sheet and for
-        the stand-in an orbit draws, so the two are one picture at two
-        resolutions. The `draft` argument is kept for its call sites and
-        ignored. Measured: matplotlib antialiases each quad on its own,
-        so an on flag opens hairline seams between neighbouring quads and
-        the back wall and the marked traces come through them."""
+        One checkbox for the full sheet and for the stand-in an orbit
+        draws, so the two are one picture at two resolutions. Measured:
+        matplotlib antialiases each quad on its own, so an on flag opens
+        hairline seams between neighbouring quads and the back wall and
+        the marked traces come through them."""
         return bool(self._safe_get(getattr(self, "wf3d_aa", None), False))
 
-    def _apply_aa(self, artists, draft=False):
+    def _apply_aa(self, artists):
         """Set the antialias flag on the artists export3d handed back.
 
         export3d.surface_artists writes antialiased=False straight into
         its plot_surface call and takes no keyword for it, so the flag
         is set here, on the collections it returns."""
-        on = self._gfx_aa(draft)
+        on = self._gfx_aa()
         for art in artists or []:
             if art is None:
                 continue
@@ -10199,10 +10168,6 @@ class App:
     def _wf3d_draft_cells(self):
         """Quad budget for the stand-in an orbit draws."""
         return max(100, int(self.GFX[self._gfx()]["draft"]))
-
-    # The medium notch's draft budget, kept as the class default so a
-    # caller with no dial still gets a live orbit.
-    WF3D_DRAFT_CELLS = 1000
 
     # Draw height of the marked measured traces on the 3D sheet.
     #
@@ -10333,7 +10298,7 @@ class App:
         except Exception:
             return False
         self._apply_aa([draft] + list(getattr(draft, "_sparta_underside",
-                                              None) or []), draft=True)
+                                              None) or []))
         hidden = []
         for _a in [src["surf"]] + list(src["extras"] or []):
             if _a is None:
@@ -10492,10 +10457,8 @@ class App:
         """Keep the angle a mouse orbit found.
 
         Matplotlib turns its own axes while you drag and tells nobody:
-        the Elevation / Azimuth boxes kept the old numbers, so the next
-        redraw put the old view_init back and the angle was gone (and
-        until then the two readouts described a camera nobody was
-        looking through). The arrow keys and the tour's orbit button
+        left alone, the Elevation / Azimuth boxes would keep the earlier
+        numbers, and the next redraw would put that view_init back. The arrow keys and the tour's orbit button
         already move the camera through the variables; this is the
         mouse joining them. Writing a variable does not redraw --
         BrandScale's trace only repaints its own slider -- so a drag
@@ -10699,7 +10662,7 @@ class App:
         self._tabfit_job = None
         self.rnotebook.bind("<Configure>", self._on_rnb_configure, add="+")
         # Tab order on screen. The Fringe tab is the workbench and
-        # nothing else since R10: its FFT removal card IS the defringe
+        # nothing else: its FFT removal card IS the defringe
         # control, so there is no second one-switch card above it.
         # active_tab is persisted by NAME (see _restore_tab), so this list
         # is free to be reordered without stranding anyone's settings.
@@ -10844,8 +10807,8 @@ class App:
                       "alone. SPARTA marks a trace where the detector "
                       "missed.")
         # ydata has ONE home (the Axis box) plus the deliberate Quick
-        # Access copy; the third picker that used to sit here read as a
-        # different setting from the "Y axis" row two boxes down.
+        # Access copy; a third picker here would read as a different
+        # setting from the "Y axis" row two boxes down.
         self.ydata = tk.StringVar(value="absorbance")
         self.ydata.trace_add("write", lambda *a: self._redraw())
         i = ttk.Frame(pm); i.pack(fill="x", pady=PAD_ROW)
@@ -10900,8 +10863,8 @@ class App:
                       "are the numbers behind the points.")
         # Born unpacked. An empty label still asks the packer for a whole
         # line of height, and that reserved line - always there, blank in
-        # every mode but Thickness mid-detection - is the dead band Nhan
-        # found under the join-points row (R5 item 3). _set_thick_status
+        # every mode but Thickness mid-detection - would be a dead band
+        # under the join-points row. _set_thick_status
         # brings it in front of the separator when it has something to
         # say and takes it away again when it does not.
         self._thick_status = self._lbl(pm, text="", font=self._F(-1),
@@ -10978,9 +10941,9 @@ class App:
         self.flipy = tk.BooleanVar()
         ttk.Checkbutton(flr, text="Flip Y", variable=self.flipy,
                         command=self._redraw).pack(side="left", padx=(PAD_X, 0))
-        # Axis line thickness now lives in Frame & grid, next to Axis
-        # color and Hide top/right spines: the three controls that style
-        # the same object used to sit in three boxes on two tabs.
+        # Axis line thickness lives in Frame & grid, next to Axis color
+        # and Hide top/right spines: the three controls that style the
+        # same object sit together.
         lgr = ttk.Frame(ax); lgr.pack(fill="x", pady=PAD_ROW)
         self._lbl(lgr, text="Label gap", width=LBL_W).pack(side="left")
         self._lbl(lgr, text="X").pack(side="left")
@@ -11111,11 +11074,10 @@ class App:
         Tooltip(lwsc, "Curve line thickness. Type an exact value or drag.")
 
         # ---- Decompression traces --------------------------------------
-        # The D branch used to be hard-wired to "--" at the compression
-        # width. It now carries a full style of its own -- pattern, width,
-        # opacity and an optional point marker -- and the defaults reproduce
-        # the old look exactly (dashed, same width, opaque, no marker), so a
-        # session opened from an earlier build draws unchanged. The C/D
+        # The D branch carries a full style of its own -- pattern, width,
+        # opacity and an optional point marker -- and the defaults are
+        # dashed, same width, opaque, no marker, so a session opened from
+        # an earlier build draws unchanged. The C/D
         # detection itself is untouched; this is styling only.
         self._subhead(twod, "Decompression traces")
         self.dash_decomp = tk.BooleanVar(
@@ -11331,11 +11293,8 @@ class App:
                       "now, so you can nudge them.")
 
         # --- Frame & grid ---
-        # Built to the END before Colors & colormap starts. The two used
-        # to be interleaved (fg declared here, filled sixty lines down
-        # from inside the Colors block), which is how Axis line, Axis
-        # color and Hide top/right spines drifted into three boxes on
-        # two different tabs.
+        # Built to the END before Colors & colormap starts, so Axis line,
+        # Axis color and Hide top/right spines stay in this one box.
         fg = self._group(r, "Frame & grid")
         _colvals = ["auto", "black", "white", "gray", "#444444", "#888888"]
         _gstyles = ["solid", "dotted", "dashed", "dashdot"]
@@ -11455,7 +11414,7 @@ class App:
         rvck.pack(anchor="w", pady=PAD_ROW)
         Tooltip(rvck, "Flip the color scale, so the highest value "
                       "takes the low end of the map.")
-        # R9b item 3: depth on the map. Shades decides whether a trace takes
+        # Depth on the map. Shades decides whether a trace takes
         # the exact colour of its value or one of N quantized steps;
         # Trace colors... overrules any of it, per trace, by hand.
         shr = ttk.Frame(d); shr.pack(fill="x", pady=PAD_ROW)
@@ -11598,8 +11557,8 @@ class App:
                            "cursor, 0 = fit.", font=self._F(-1),
                   foreground=MUTED).pack(anchor="w", pady=PAD_ROW)
 
-        # --- Stacked & 3D (v1.4.9 R9a; was 'Waterfall (2D / 3D
-        # plotting)'). The title names the modes it holds. wf_mode,
+        # --- Stacked & 3D (once 'Waterfall (2D / 3D plotting)'). The
+        # title names the modes it holds. wf_mode,
         # WF_MODES and every provenance field keep their old spelling:
         # the rename is display only.
         wf = self._group(r, "Stacked & 3D")
@@ -11631,7 +11590,7 @@ class App:
         Tooltip(wse, "2D stacked: vertical gap added between successive curves. "
                      "3D ridge (with Even rank spacing on): how far apart the "
                      "ridges sit along the series axis. Default 0.2.")
-        # R9b item 2: nineteen absorbance curves at a 0.2 step are one
+        # Nineteen absorbance curves at a 0.2 step are one
         # black smear. Auto separation measures the gap the traces need.
         self.wf_auto_sep = tk.BooleanVar(value=True)
         asr = ttk.Frame(wf); asr.pack(fill="x", pady=PAD_ROW)
@@ -11652,7 +11611,7 @@ class App:
 
         self._build_3d_opts(r)        # 3D plot options live right under Waterfall
 
-        # Defringe has no section of its own any more (R10): the fringe
+        # Defringe has no section of its own: the fringe
         # workbench's FFT removal card IS the notch control, and the df
         # box on the Quick Access strip is the switch that turns its
         # result on for the main plot. All that is left here is the
@@ -11976,7 +11935,7 @@ class App:
         Tooltip(ldr, "Direct-label font size and color: 'trace' = each "
                      "label in its curve's color; or black / white / gray "
                      "/ any hex like #305090.")
-        # R9b item 4: the label has to stand out over its own curve
+        # The label has to stand out over its own curve
         ldr2 = ttk.Frame(lg); ldr2.pack(fill="x", pady=PAD_ROW)
         self._lbl(ldr2, text="  Distance", width=LBL_W).pack(side="left")
         self.direct_pad = tk.IntVar(value=4)
@@ -12015,7 +11974,7 @@ class App:
         self.legend_title = tk.StringVar(value="")
         self.legend_title_fs = tk.IntVar(value=10)
         # fixed-size widgets pack FIRST (pack order is clip order), so the
-        # stretchy Title entry can no longer starve the size spinbox
+        # stretchy Title entry cannot starve the size spinbox
         ttk.Spinbox(lr3, from_=2, to=72, textvariable=self.legend_title_fs,
                     width=4, command=self._redraw).pack(side="right",
                                                         padx=(PAD_X, 0))
@@ -12270,8 +12229,8 @@ class App:
                      "are the ticked D boxes, to a .csv or .txt. It "
                      "uses the format 'Decompression list...' reads "
                      "back.")
-        # The branch-tagged CSVs are a row in EXPORT > DATA FILES now
-        # (R19): one list of data files, one button, one sidecar. This
+        # The branch-tagged CSVs are a row in EXPORT > DATA FILES: one
+        # list of data files, one button, one sidecar. This
         # section keeps the D list itself and its CSV.
 
         # --- Formulas (user-defined computed quantities) ---
@@ -12408,10 +12367,8 @@ class App:
 
         # --- Data files ---------------------------------------------------
         # ONE list of what goes INTO each trace's CSV, and one button that
-        # writes those CSVs anywhere. Before R19 the same numbers came from
-        # six places behind five folder dialogs; R19 made that one ticked
-        # list, and R20 merged the files themselves, so a folder now holds
-        # one CSV per trace instead of three spellings of one measurement.
+        # writes those CSVs anywhere, so a folder holds one CSV per trace
+        # instead of three spellings of one measurement.
         # The ticks are settings, not preset state (rule 30): a preset
         # carries the figure, never the output.
         df = self._group(r, "Data files")
@@ -12459,13 +12416,13 @@ class App:
         # The line carries the folder name at its end -- the part a reader
         # is looking for -- so it fills its row and re-wraps at whatever
         # width the row hands it, the way _fill_label does it (a FIXED
-        # wraplength would leave a dead column of empty ground, Nhan, R14
-        # A4). Its foreground still changes with the result, so it cannot
+        # wraplength would leave a dead column of empty ground). Its
+        # foreground still changes with the result, so it cannot
         # simply BE a _fill_label.
         #
-        # It is born UNPACKED (R20 2.5): an empty status line still cost a
-        # row of ground, which is what made the gap under Data files wider
-        # than every other section gap. _show_status packs it the moment it
+        # It is born UNPACKED: an empty status line would still cost a row
+        # of ground and make the gap under Data files wider than every
+        # other section gap. _show_status packs it the moment it
         # has something to say and takes it back out when it is cleared.
         self._data_status = self._lbl(df, text="", foreground=STATE,
                                       justify="left")
@@ -12489,8 +12446,8 @@ class App:
         # Registered under the Export tab by hand rather than through the
         # tab spec, so this section can be added without touching the
         # notebook's own list. The honesty gate spells it "EXPORT > 3D
-        # PRINTING" from these two strings. Renamed from "3D shape" in R2
-        # (the WATERFALL MODE keeps that name); the collapsed-state key
+        # PRINTING" from these two strings. Once called "3D shape" (the
+        # WATERFALL MODE keeps that name); the collapsed-state key
         # migrates once in _migrate_settings.
         self._section_cat["3D Printing"] = "Export"
         sh = self._group(r, "3D Printing")
@@ -12621,7 +12578,7 @@ class App:
             from the shown traces on demand, so this works from Overlay just
             as well as from the Surface look.
 
-            R9b item 5: the Shape control routes the button. The divider is
+            The Shape control routes the button. The divider is
             a different solid from a different input (one trace, not a
             series), so it gets its own writer."""
             if self._safe_get(getattr(self, "stl_style", None),
@@ -12711,7 +12668,7 @@ class App:
         self.stl_size_z = tk.StringVar(value="30")
         self.stl_base = tk.StringVar(value="6")
         self.stl_exag = tk.StringVar(value="1.0")
-        # R9b item 5: a second printable shape. The cube needs a series;
+        # A second printable shape. The cube needs a series;
         # the divider needs one trace, and stands on a shelf.
         self.stl_style = tk.StringVar(value="Surface cube")
         self.stl_plate = tk.StringVar(value="2.0")
@@ -12745,39 +12702,33 @@ class App:
         Tooltip(szr, "Footprint of the printed slab in millimetres: X runs "
                      "along the spectral axis, Y along the series axis. The "
                      "data stretches to fill it, so any ratio works.")
-        hzr = ttk.Frame(sh); hzr.pack(fill="x", pady=PAD_ROW)
-        self._lbl(hzr, text="Height Z (mm)", width=14).pack(side="left")
-        ttk.Entry(hzr, textvariable=self.stl_size_z, width=6).pack(
-            side="left", padx=(PAD_X_TIGHT, 0))
-        Tooltip(hzr, "Total height at exaggeration 1: the base slab plus "
-                     "the data relief standing on it.")
-        bsr = ttk.Frame(sh); bsr.pack(fill="x", pady=PAD_ROW)
-        self._lbl(bsr, text="Base (mm)", width=14).pack(side="left")
-        ttk.Entry(bsr, textvariable=self.stl_base, width=6).pack(
-            side="left", padx=(PAD_X_TIGHT, 0))
-        Tooltip(bsr, "Thickness of the solid slab under the surface. "
-                     "It gives the print something to stand on. It "
-                     "also stops the lowest parts of the data from "
-                     "printing as foil.")
-        exr = ttk.Frame(sh); exr.pack(fill="x", pady=PAD_ROW)
-        self._lbl(exr, text="Z exaggeration", width=14).pack(side="left")
-        ttk.Entry(exr, textvariable=self.stl_exag, width=6).pack(
-            side="left", padx=(PAD_X_TIGHT, 0))
-        Tooltip(exr, "Multiply the relief above the base. 2 makes every "
-                     "feature twice as tall and the print taller with them; "
-                     "the base keeps its thickness.")
-        plr = ttk.Frame(sh); plr.pack(fill="x", pady=PAD_ROW)
-        self._lbl(plr, text="Plate (mm)", width=14).pack(side="left")
-        ttk.Entry(plr, textvariable=self.stl_plate, width=6).pack(
-            side="left", padx=(PAD_X_TIGHT, 0))
-        Tooltip(plr, "Thickness of the divider plate. 2 mm prints solid on "
-                     "a standard nozzle.")
-        ftr = ttk.Frame(sh); ftr.pack(fill="x", pady=PAD_ROW)
-        self._lbl(ftr, text="Foot (mm)", width=14).pack(side="left")
-        ttk.Entry(ftr, textvariable=self.stl_foot, width=6).pack(
-            side="left", padx=(PAD_X_TIGHT, 0))
-        Tooltip(ftr, "Depth of the foot the divider stands on. The foot runs "
-                     "wider than the plate.")
+        mm_rows = []
+        for label, var, tip in (
+                ("Height Z (mm)", self.stl_size_z,
+                 "Total height at exaggeration 1: the base slab plus "
+                 "the data relief standing on it."),
+                ("Base (mm)", self.stl_base,
+                 "Thickness of the solid slab under the surface. "
+                 "It gives the print something to stand on. It "
+                 "also stops the lowest parts of the data from "
+                 "printing as foil."),
+                ("Z exaggeration", self.stl_exag,
+                 "Multiply the relief above the base. 2 makes every "
+                 "feature twice as tall and the print taller with them; "
+                 "the base keeps its thickness."),
+                ("Plate (mm)", self.stl_plate,
+                 "Thickness of the divider plate. 2 mm prints solid on "
+                 "a standard nozzle."),
+                ("Foot (mm)", self.stl_foot,
+                 "Depth of the foot the divider stands on. The foot runs "
+                 "wider than the plate.")):
+            row = ttk.Frame(sh); row.pack(fill="x", pady=PAD_ROW)
+            self._lbl(row, text=label, width=14).pack(side="left")
+            ttk.Entry(row, textvariable=var, width=6).pack(
+                side="left", padx=(PAD_X_TIGHT, 0))
+            Tooltip(row, tip)
+            mm_rows.append(row)
+        plr, ftr = mm_rows[3:]
         btr2 = ttk.Frame(sh); btr2.pack(fill="x", pady=PAD_ROW)
         _bch = ttk.Checkbutton(btr2, text="One file per trace",
                                variable=self.stl_batch)
@@ -12793,9 +12744,9 @@ class App:
         self._stl_btn = self._brand_button(sh, "Export STL\u2026",
                                            _export_stl)
         self._stl_btn.pack(fill="x", pady=PAD_ROW)
-        # born unpacked (R20 2.5): an empty status line still held a row
-        # of ground, and that row is what made this section's bottom gap
-        # wider than every other section gap on the page
+        # born unpacked: an empty status line would hold a row of ground
+        # and make this section's bottom gap wider than every other
+        # section gap on the page
         self._stl_status = self._lbl(sh, text="", foreground=STATE)
         self._stl_status._status_pack = {"anchor": "w", "pady": PAD_TIGHT}
         Tooltip(self._stl_status,
@@ -12858,7 +12809,7 @@ class App:
         ("grid", "Grid on/off",
          "Show or hide the plot grid."),
     )
-    # what a fresh install shows: exactly the strip v1.4.8 shipped
+    # what a fresh install shows
     QA_DEFAULT = ("wf", "sm", "df", "lw", "cmap", "theme_bg",
                   "yaxis", "xaxis")
 
@@ -13034,7 +12985,7 @@ class App:
         # Which rows this strip is about to have. Knowing the LAST one up
         # front is what lets the gear be born into it instead of into a
         # strip of its own underneath, where it read as a blank band with
-        # a button parked in the corner (Nhan, R5 item 2).
+        # a button parked in the corner.
         _rows = []
         if vis & {"wf", "lw", "df", "sm"}:
             _rows.append("b1")
@@ -13249,9 +13200,8 @@ class App:
         """The strip's customizer button, at the right end of the LAST
         Quick Access row.
 
-        It used to own a row of its own beneath the axis pickers, which
-        read as an empty band with a button parked in the corner of it
-        (Nhan, R5 item 2). Packed FIRST on its row and to the right, so
+        A row of its own would read as an empty band with a button parked
+        in the corner of it. Packed FIRST on its row and to the right, so
         a row whose tenant expands still leaves it its cavity."""
         gb = ttk.Button(parent, width=2, style="Compact.TButton",
                         command=self._open_qa_customizer)
@@ -13291,13 +13241,13 @@ class App:
         # Everything above the buttons scrolls. The first cut sized the
         # window from em and let the cards clip: at the default text size
         # three of the twelve tick boxes were simply not there, with no
-        # scrollbar to reach them (Nhan, R4 item 2). Now the window asks
+        # scrollbar to reach them. Now the window asks
         # for exactly the height its content needs, and only when that
         # exceeds the screen cap does the host start scrolling.
         host, body = self._scroll_host(win)
         host.pack(side="top", fill="both", expand=True)
 
-        # ONE box, two columns (R14 A4, Nhan): things you SET on the
+        # ONE box, two columns: things you SET on the
         # left, things you DO on the right, under a single frame and a
         # single line of copy. Two separate cards read as two separate
         # decisions; the strip is one decision.
@@ -13503,11 +13453,6 @@ class App:
 
     def _cam_preset(self, elev, azim):
         self.wf3d_elev.set(elev); self.wf3d_azim.set(azim); self._redraw()
-
-    def _reset_stretch(self):
-        self.wf3d_sx.set(1.0); self.wf3d_sy.set(1.0); self.wf3d_sz.set(1.0)
-        self._sync_slider_entries()
-        self._redraw()
 
     def _dlist_help(self):
         messagebox.showinfo(
@@ -13786,16 +13731,14 @@ class App:
 
         # ---------------- 3D shape ----------------
         # The surface look and the 3D shape waterfall mode share one set of
-        # controls, and they used to sit scattered among the ridge rows
-        # that do not touch them (Nhan, R4 item 5). They are a group, so
-        # they get a group: the generic 3D rows above, the shape's own
-        # below.
+        # controls. They are a group, so they get a group, apart from the
+        # ridge rows that do not touch them: the generic 3D rows above, the
+        # shape's own below.
         self._subhead(td, "3D shape")
-        # Nhan, R13: ONE knob for quality against speed (rule 24). It
-        # absorbs the old 'Surface detail' control. The mesh budget and
-        # the budget of the stand-in an orbit draws move together, so
-        # there is no second control to disagree with. R14 took
-        # antialiasing off the dial: it is a look with a cost of its own,
+        # ONE knob for quality against speed (rule 24). The mesh budget
+        # and the budget of the stand-in an orbit draws move together, so
+        # there is no second control to disagree with. Antialiasing is
+        # not on the dial: it is a look with a cost of its own,
         # and it gets the checkbox under the dial.
         self.wf3d_graphics = tk.StringVar(
             value=str(self.settings.get("wf3d_graphics", "medium")))
@@ -13820,7 +13763,7 @@ class App:
                      "orbit draws together. Performance "
                      "mode holds it at low. The exported solid always uses "
                      "the full grid.")
-        # R14: antialiasing is the user's call now (it was a per-notch
+        # Antialiasing is the user's call now (it was a per-notch
         # flag on the dial). Default off: matplotlib antialiases each
         # quad of the sheet on its own, so the flag opens hairline seams
         # between neighbouring quads and the back wall and the marked
@@ -13837,7 +13780,7 @@ class App:
                      "hairline seams between neighbours. The back wall and "
                      "the marked traces come through the seams. Off draws "
                      "the sheet solid.")
-        # R14: the stand-in an orbit draws is the user's call now, and it
+        # The stand-in an orbit draws is the user's call now, and it
         # follows the same checkboxes the full sheet follows, so a drag
         # differs in resolution alone. Default on: measured at 1400x860,
         # a medium orbit runs 12.2 fps with the draft and 3.8 without.
@@ -13888,8 +13831,7 @@ class App:
                 "crease with a monotone cubic, and it stays inside the same "
                 "two measurements. It applies to the picture AND to the "
                 "exported solid.")
-        # Nhan, R-round: "some sort of options to make the hills and
-        # mountains more visible". Terrain hillshading, measured at 5.2x
+        # Terrain hillshading makes the hills and valleys visible: measured at 5.2x
         # the wavelength-direction contrast of matplotlib's own shading
         # and 3x closer to the colorbar, for ~5 ms a redraw.
         self.wf3d_surf_relief = tk.BooleanVar(value=True)
@@ -13901,8 +13843,7 @@ class App:
                      "relief map, so ridges and valleys read as shape. "
                      "The colour still means what the colorbar says. "
                      "The shading only lifts and drops its brightness.")
-        # Nhan, R14 item C: "relief shading options back". The hillshade
-        # already took a strength; this is the dial for it. 0.6 is the
+        # The dial for the hillshade's strength. 0.6 is the
         # measured default -- above it the colour spread inside one row
         # passes the colour step between two measured pressures, and the
         # surface reads apart from its own colorbar.
@@ -13928,7 +13869,7 @@ class App:
                      "spread inside one row under the color step between two "
                      "measured pressures. The surface then matches its "
                      "colorbar.")
-        # Nhan, R14 item C: the quad mesh as a switch. export3d already
+        # The quad mesh as a switch. export3d already
         # forwards edgecolor and linewidth into plot_surface, so the mesh
         # is the sheet's own edges. Default off: the line count follows
         # the Graphics notch and the top notches draw 399 columns.
@@ -13944,7 +13885,7 @@ class App:
                      "Graphics notch. potato draws the fewest lines and best "
                      "draws one line per grid column. Drawing cost rises "
                      "with the notch.")
-        # Nhan, R9b item 7: most of the sheet is interpolation. Say which
+        # Most of the sheet is interpolation. Say which
         # rows are measurement.
         self.wf3d_surf_ridges = tk.BooleanVar(value=True)
         mrc = ttk.Checkbutton(td, text="Mark measured traces",
@@ -13956,7 +13897,7 @@ class App:
                      "tool measured. The 3D line color, width and opacity "
                      "style them. 'auto' picks black or white per trace, "
                      "for the most contrast against the surface.")
-        # Nhan, R-round: the drawn shape should match the printed one.
+        # The drawn shape should match the printed one.
         self.wf3d_surf_fill = tk.BooleanVar(value=True)
         flc = ttk.Checkbutton(td, text="Fill underside",
                               variable=self.wf3d_surf_fill,
@@ -13966,7 +13907,7 @@ class App:
                      "sides and a flat base, the same shape the 3D Printing "
                      "export prints. Off leaves it a floating sheet you can "
                      "see the underside of.")
-        # Nhan, R4 item 7: the underside is part of the picture, so it gets
+        # The underside is part of the picture, so it gets
         # its own colour control - the Axis color / Edge color row idiom.
         self.wf3d_surf_fill_color = tk.StringVar(value="auto")
         fcr = ttk.Frame(td); fcr.pack(fill="x", pady=PAD_ROW)
@@ -14149,8 +14090,8 @@ class App:
 
 
     def _apply_journal_preset(self):
-        # JOURNAL_ALIASES maps the two lowercase names this list used to
-        # carry, so a preset or a saved default written before the
+        # JOURNAL_ALIASES maps the two lowercase names this list once
+        # carried, so a preset or a saved default written before the
         # capitalization sweep still resolves.
         name = JOURNAL_ALIASES.get(self.fig_preset.get(),
                                    self.fig_preset.get())
@@ -14343,6 +14284,37 @@ class App:
         else:
             messagebox.showinfo("Open folder", "Pick an existing folder.")
 
+    def _fit_run_row(self):
+        """Keep Run's icon and label whole at every left-panel width.
+
+        Run takes what its two fixed neighbours leave, so when the row is
+        narrow "Open output" gives up its words: first to "Open", then to
+        its folder icon alone. Run needs its drawn content plus half an em
+        each side, not its full ttk padding, so the 1280-wide row keeps
+        the long label."""
+        run = getattr(self, "run_btn", None)
+        b = getattr(self, "_openout_btn", None)
+        exp = getattr(self, "_export_btn", None)
+        if run is None or b is None or exp is None:
+            return
+        try:
+            row = run.master.winfo_width()
+            if row <= 1:
+                return
+            need = (run.winfo_reqwidth() - self._ttk_btn_metrics()[1]
+                    + self._em())
+            room = row - exp.winfo_reqwidth() - 2 * PAD_X
+            labels = ["Open output", "Open"]
+            if str(b.cget("image")):
+                labels.append("")
+            for text in labels:
+                if str(b.cget("text")) != text:
+                    b.configure(text=text)
+                if room - b.winfo_reqwidth() >= need:
+                    break
+        except tk.TclError:
+            pass
+
     def _open_output(self):
         d = self.last_out_dir or self.out_var.get()
         if d and os.path.isdir(d):
@@ -14391,10 +14363,9 @@ class App:
         self._u32_callproc = caller
         self._shell32 = sh
         # winfo_id() realizes the window by itself (Tk_MakeWindowExist), so
-        # no idle flush is needed here. The one that used to sit on this line
-        # ran at the tail of __init__ -- right after _pin_field_styles had
-        # re-dirtied every widget -- and paid 1.9 s for a full relayout that
-        # the first mainloop idle cycle then did again.
+        # no idle flush is needed here. One at the tail of __init__, right
+        # after _pin_field_styles re-dirtied every widget, would pay 1.9 s
+        # for a full relayout that the first mainloop idle cycle does again.
         hwnd = int(self.root.winfo_id())
         # the CFUNCTYPE object must outlive the hook or the thunk is freed
         self._drop_proc = self._wndproc_type(self._drop_wndproc)
@@ -14595,16 +14566,14 @@ class App:
         self.log.see("end")
         self._ui_breathe()
 
-    # ---- Tk callback failures are never silent (R17) ----------------------
+    # ---- Tk callback failures are never silent ----------------------
     def _install_error_handler(self):
         """Put every Tk callback traceback somewhere a user can find it.
 
         Tkinter's default handler prints to stderr. The packaged build is a
-        windowed exe with no stderr, so a callback that raised took its
-        traceback with it: that is how R17 F1 hid for a whole release. The
-        defringe report raised on a None n*t, the redraw one line later
-        never ran, and all the user saw was a progress bar and a plot that
-        did not move. The traceback now goes to the error file first, then
+        windowed exe with no stderr, so a callback that raised would take
+        its traceback with it, and all the user would see is a plot that
+        did not move. The traceback goes to the error file first, then
         stderr if there is one, then the log pane.
         """
         root = getattr(self, "root", None)
@@ -14884,10 +14853,10 @@ class App:
         # lives at the combobox layer only.
         # The alias must stay INJECTIVE over engine.FIELD_CHOICES. A
         # Variable called Sample / DAC / Branch / Rep / Role / Ignore would
-        # otherwise put that word on the pressure chip too: the dropdown got
-        # a duplicate option, _fcanon mapped the REAL field's chip onto
-        # "pressure", validate_profile then reported "'sample' missing from
-        # token order" and Use this profile refused to commit anything. When
+        # otherwise put that word on the pressure chip too: the dropdown
+        # would get a duplicate option, _fcanon would map the REAL field's
+        # chip onto "pressure", and Use this profile would refuse to commit
+        # anything. When
         # the name would shadow a real field, keep the canonical label.
         _vnm = self._vname()
         _vlow = _vnm.lower()
@@ -14901,7 +14870,7 @@ class App:
         def _fcanon(f):
             return _FIELD_CANON.get(f, f)
         _FIELD_DISP = [_fdisp(f) for f in engine.FIELD_CHOICES]
-        # a 120-character Variable name used to give EVERY chip combobox
+        # a 120-character Variable name would give EVERY chip combobox
         # width=120 and blow the dialog layout, so the display width is
         # capped (the dropdown still shows the full name)
         _FIELD_W = max(8, min(24, max(len(x) for x in _FIELD_DISP)))
@@ -15110,6 +15079,17 @@ class App:
                          "either.",
         }
         _gram_entries = {}
+
+        def _entry(row, label, var, width, tip, ghost=None, padx=(2, 10)):
+            """One label + entry pair on a grammar row."""
+            self._lbl(row, text=label).pack(side="left")
+            e_ = ttk.Entry(row, textvariable=var, width=width)
+            e_.pack(side="left", padx=padx, fill="x", expand=True)
+            Tooltip(e_, tip)
+            if ghost is not None:
+                _ghost(e_, var, ghost)
+            return e_
+
         r1 = ttk.Frame(ed); r1.pack(fill="x")
         for lab, var, w, gh in (("Prefix", v_prefix, 6, "vis"),
                                 ("Separator", v_sep, 4, "_")):
@@ -15133,18 +15113,13 @@ class App:
         Tooltip(dcb, "The character standing in for the decimal point in "
                      "the value piece (pressure, temperature, ...): 'p' "
                      "reads 12p5 as 12.5; '.' reads 12.5 directly.")
-        self._lbl(r1, text="Strip units").pack(side="left")
-        ue = ttk.Entry(r1, textvariable=v_units, width=9)
-        ue.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(ue, "Unit text to remove from the end of the value piece "
-                    "before reading the number, comma-separated: gpa,kbar "
-                    "reads '15.3GPa' as 15.3.")
-        _ghost(ue, v_units, "gpa")
+        _entry(r1, "Strip units", v_units, 9,
+               "Unit text to remove from the end of the value piece "
+               "before reading the number, comma-separated: gpa,kbar "
+               "reads '15.3GPa' as 15.3.", ghost="gpa")
         r1b = ttk.Frame(ed); r1b.pack(fill="x", pady=(4, 0))
-        self._lbl(r1b, text="Segment sep").pack(side="left")
-        sqe = ttk.Entry(r1b, textvariable=v_seqsep, width=6)
-        sqe.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(sqe, "The text before the grating-segment number at the very "
+        sqe = _entry(r1b, "Segment sep", v_seqsep, 6,
+                     "The text before the grating-segment number at the very "
                      "end of the name (vis_....001 uses '.'). May be several "
                      "characters: '_seg' reads name_seg003. The rightmost "
                      "occurrence splits the name. Blank = your files carry "
@@ -15158,65 +15133,47 @@ class App:
         Tooltip(sqc, "How segments are numbered after the separator. "
                      "'digits' reads .001 or .1, at any padding. 'letters' "
                      "reads .a as 1 and .b as 2, at any case.")
-        self._lbl(r1b, text="No number =").pack(side="left")
-        sqm = ttk.Entry(r1b, textvariable=v_seqmiss, width=6)
-        sqm.pack(side="left", padx=(2, 6), fill="x", expand=True)
-        Tooltip(sqm, "What a bare name means: a segment index (usually 1), "
-                     "or 'reject' to skip it with a note in the preview.")
+        _entry(r1b, "No number =", v_seqmiss, 6,
+               "What a bare name means: a segment index (usually 1), "
+               "or 'reject' to skip it with a note in the preview.",
+               padx=(2, 6))
         self._lbl(r1b, text="(an index, or 'reject')", foreground=MUTED,
                   font=self._F(-1)).pack(side="left")
         r2 = ttk.Frame(ed); r2.pack(fill="x", pady=(4, 0))
-        self._lbl(r2, text="Background keyword(s)").pack(side="left")
-        bge = ttk.Entry(r2, textvariable=v_bg, width=10)
-        bge.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(bge, "The piece that marks a background file (classic "
-                     "names use 'bg'). Several alternatives: comma-separate "
-                     "them (bg,ref).")
-        _ghost(bge, v_bg, "bg")
-        self._lbl(r2, text="Sample keyword(s)").pack(side="left")
-        se_ = ttk.Entry(r2, textvariable=v_s, width=10)
-        se_.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(se_, "The piece that marks a sample file (classic names "
-                     "use 's'). Several alternatives: comma-separate them.")
-        _ghost(se_, v_s, "s")
-        self._lbl(r2, text="Dark keyword(s)").pack(side="left")
-        dke = ttk.Entry(r2, textvariable=v_dk, width=10)
-        dke.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(dke, "Optional piece that marks a dark file (e.g. 'dark'). "
-                     "Dark is the default role, so this box may stay empty.")
-        _ghost(dke, v_dk, "dark")
+        _entry(r2, "Background keyword(s)", v_bg, 10,
+               "The piece that marks a background file (classic "
+               "names use 'bg'). Several alternatives: comma-separate "
+               "them (bg,ref).", ghost="bg")
+        _entry(r2, "Sample keyword(s)", v_s, 10,
+               "The piece that marks a sample file (classic names "
+               "use 's'). Several alternatives: comma-separate them.",
+               ghost="s")
+        _entry(r2, "Dark keyword(s)", v_dk, 10,
+               "Optional piece that marks a dark file (e.g. 'dark'). "
+               "Dark is the default role, so this box may stay empty.",
+               ghost="dark")
         self._lbl(r2, text="(no keyword = dark)", foreground=MUTED,
                   font=self._F(-1)).pack(side="left")
         r3 = ttk.Frame(ed); r3.pack(fill="x", pady=(4, 0))
-        self._lbl(r3, text="Compression keyword(s)").pack(side="left")
-        ce_ = ttk.Entry(r3, textvariable=v_c, width=10)
-        ce_.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(ce_, "The piece that marks a compression point (classic "
-                     "names use 'c', shown as C on the plot). Several "
-                     "alternatives: comma-separate them.")
-        _ghost(ce_, v_c, "c")
-        self._lbl(r3, text="Decompression keyword(s)").pack(side="left")
-        de_ = ttk.Entry(r3, textvariable=v_d, width=10)
-        de_.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(de_, "The piece that marks a decompression point (classic "
-                     "names use 'd', shown as D and dashed on the plot). "
-                     "Several alternatives: comma-separate them.")
-        _ghost(de_, v_d, "d")
+        _entry(r3, "Compression keyword(s)", v_c, 10,
+               "The piece that marks a compression point (classic "
+               "names use 'c', shown as C on the plot). Several "
+               "alternatives: comma-separate them.", ghost="c")
+        _entry(r3, "Decompression keyword(s)", v_d, 10,
+               "The piece that marks a decompression point (classic "
+               "names use 'd', shown as D and dashed on the plot). "
+               "Several alternatives: comma-separate them.", ghost="d")
         self._lbl(r3, text="(the C / D tag; optional)", foreground=MUTED,
                   font=self._F(-1)).pack(side="left")
         r4 = ttk.Frame(ed); r4.pack(fill="x", pady=(4, 0))
-        self._lbl(r4, text="Default DAC Name").pack(side="left")
-        dde = ttk.Entry(r4, textvariable=v_ddac, width=10)
-        dde.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(dde, "Used when the names omit the DAC piece (single-cell "
-                     "folders): put the cell name here and drop 'dac' from "
-                     "the labels under Teach by example.")
-        self._lbl(r4, text="Default Sample Name").pack(side="left")
-        dse = ttk.Entry(r4, textvariable=v_dsam, width=10)
-        dse.pack(side="left", padx=(2, 10), fill="x", expand=True)
-        Tooltip(dse, "Used when the names omit the sample piece: put the "
-                     "sample name here and drop 'sample' from the labels "
-                     "under Teach by example.")
+        _entry(r4, "Default DAC Name", v_ddac, 10,
+               "Used when the names omit the DAC piece (single-cell "
+               "folders): put the cell name here and drop 'dac' from "
+               "the labels under Teach by example.")
+        _entry(r4, "Default Sample Name", v_dsam, 10,
+               "Used when the names omit the sample piece: put the "
+               "sample name here and drop 'sample' from the labels "
+               "under Teach by example.")
 
         # -- teach by example --------------------------------------------------
         _cex = self._card(main)
@@ -15655,10 +15612,9 @@ class App:
         _chip_job = {"id": None}
 
         def rebuild_chips_soon(*_a):
-            """Keystroke-driven rebuild, coalesced. Typing one character in
-            a grammar box used to destroy/rebuild every chip and re-parse
-            the whole folder synchronously (51 ms per key at 200 files).
-            The preview is still live - it just lands once the burst of
+            """Keystroke-driven rebuild, coalesced. Rebuilding every chip
+            and re-parsing the whole folder per character costs 51 ms per
+            key at 200 files, so the preview lands once the burst of
             keystrokes stops. Every programmatic caller (load_vars, Save
             as, profile pick, Guess) still calls rebuild_chips directly."""
             if _chip_job["id"] is not None:
@@ -15904,9 +15860,8 @@ class App:
         # variables are not safe to touch from the background thread.
         notch_on = self._notch_on()          # the df DISPLAY switch
         # What a Run writes is the ticked list in EXPORT > DATA FILES, not
-        # what the plot happens to be showing. Before R19 the defringed
-        # CSVs appeared only when the df switch was up at Run time, so the
-        # same folder reduced twice could hold different files.
+        # what the plot happens to be showing, so the same folder reduced
+        # twice holds the same files.
         want_notch = bool(self._products().get("defringed"))
         # Each trace's own cleaning, read out HERE and matched to the
         # worker's results by file stem: the recipes hold plain numbers and
@@ -15950,7 +15905,7 @@ class App:
                              "CSV(s); nothing was recomputed or written."
                              % len(loaded))
                 nfx = 0
-                # R20: the cleaning is COLUMNS in each trace's own CSV, so
+                # The cleaning is COLUMNS in each trace's own CSV, so
                 # the worker computes them here (the expensive part, off
                 # the main thread) and hangs them on the record. Nothing is
                 # written from this thread; _finish_run rewrites the CSVs
@@ -16195,9 +16150,9 @@ class App:
             except Exception as e:
                 self._log_fault("run: band fit refresh", e)
         # A folder's notes are not a failed read. The bundled demo ships
-        # a README.txt, so the first Run a new user ever pressed opened
-        # with SPARTA warning that SPARTA could not read a SPARTA file
-        # (F5). Skips are still logged, every one of them; the dialog is
+        # a README.txt, and the first Run must not warn that SPARTA could
+        # not read a SPARTA file. Skips are still logged, every one of
+        # them; the dialog is
         # for the case that actually wants a decision - a file that looks
         # like it was meant to be a spectrum.
         # The line above the plot, not a box that stops the program: it
@@ -16355,7 +16310,7 @@ class App:
 
         OverflowError is in the tuple because Tcl's double parser accepts
         'inf' / 'Inf' / '1e400', and int(float('inf')) raises it - typing
-        that in the box used to throw once per keystroke and leave the
+        that in the box would throw once per keystroke and leave the
         Auto-rescan pill switched on with no timer armed. NaN parses but
         int() rejects it (ValueError), so it lands on the same default."""
         try:
@@ -16457,7 +16412,7 @@ class App:
 
     def _toggle_app_perf_mode(self):
         """Remember it beside the folders (SETTINGS, not _preset_registry)
-        and drop any guide line the old mode left behind."""
+        and drop any guide line the previous mode left behind."""
         try:
             on = bool(self.app_perf_mode.get())
         except (AttributeError, tk.TclError):
@@ -16891,16 +16846,14 @@ class App:
     def _color_basis(self, shown):
         """Everything _trace_color derives a colour FROM, worked out once.
 
-        P9: _trace_color used to rebuild the label list and scan it for the
-        trace it was colouring, inside loops that call it once per trace --
-        quadratic in the number of curves, and a 3D draw walks those loops
-        four times. The rank map and the series range depend on the draw,
+        Rebuilding the label list and scanning it per trace, inside loops
+        that call _trace_color once per trace, is quadratic in the number
+        of curves, and a 3D draw walks those loops four times. The rank map and the series range depend on the draw,
         never on the trace, so they are built here and handed down.
 
         'main' is the locked basis (every loaded trace) or the shown subset;
         'alt' is the shown subset kept as the fallback for a trace that is
-        not in the locked basis, which is exactly what the old code did by
-        re-deriving from `shown`."""
+        not in the locked basis."""
         lock = (getattr(self, "lock_colors", None) is not None
                 and self.lock_colors.get())
         base = self.results if (lock and self.results) else shown
@@ -16920,7 +16873,7 @@ class App:
 
         `basis` is a _color_basis() result: pass it from a loop, and the
         per-trace scan of the label list goes away (P9)."""
-        # R9b item 3: a colour the user set by hand for THIS trace wins
+        # A colour the user set by hand for THIS trace wins
         # outright -- before the lock, before the map, before reverse.
         _ov = self._color_override(r["label"])
         if _ov is not None:
@@ -16934,7 +16887,7 @@ class App:
         idx = rank.get(r["label"], 0)
         cr = (n - 1 - idx) if rev else idx
         cmin, cmax = (pmax, pmin) if rev else (pmin, pmax)
-        # R9b item 3: the discrete Shades mode puts the trace on one of N
+        # The discrete Shades mode puts the trace on one of N
         # quantized steps instead of the exact colour of its value.
         _lv = self._cmap_discrete_n(n)
         if _lv and not colormaps.is_categorical(cmap_name):
@@ -16952,8 +16905,7 @@ class App:
     def _init_defringe_vars(self):
         """The df switch, and nothing else.
 
-        R10 retired the standalone Defringe section: the notch
-        half-width, the detection gates and the per-channel low-pass all
+        There is no standalone Defringe section: the notch half-width, the detection gates and the per-channel low-pass all
         live in the fringe workbench (FRINGE > FFT REMOVAL, and the
         Detection card above it), which is the single source of truth
         for every defringed number this program produces. What is left
@@ -17233,7 +17185,7 @@ class App:
         return [(r, self._nt_result(r)) for r in records]
 
     def _set_thick_status(self, text):
-        """Say it, or take the whole line back (R5 item 3)."""
+        """Say it, or take the whole line back."""
         lab = getattr(self, "_thick_status", None)
         if lab is None:
             return
@@ -17259,8 +17211,8 @@ class App:
 
         Every reader of a detected n*t or a Fisher p goes through here. Both
         are None on a channel with no confident fringe, and `"%.1f" % None`
-        is a TypeError - raised inside a Tk callback, where before R17 it
-        was invisible and killed the redraw on the next line (F1).
+        is a TypeError - raised inside a Tk callback, where it would kill
+        the redraw on the next line.
         """
         try:
             return "-" if v is None else fmt % float(v)
@@ -17277,10 +17229,9 @@ class App:
     def _defringe_report(self, quiet=False):
         """Log a per-pressure fringe summary for the traces on screen.
 
-        P8: the pass behind this line is an FFT per channel per trace, and
-        it used to run over every LOADED trace - 40 of them for the 3 on
-        screen. The report describes the plot, so it describes what the
-        plot draws. quiet=True (auto-run on enable) skips the no-data popup.
+        The pass behind this line is an FFT per channel per trace, so it
+        runs over the traces the plot draws, not every LOADED one (40 of
+        them for the 3 on screen). quiet=True (auto-run on enable) skips the no-data popup.
         """
         shown = self._shown()
         if not shown:
@@ -17351,13 +17302,11 @@ class App:
         """Defringe on/off: clear the caches (the smoothed source changes)
         and redraw.
 
-        There is no width to defend any more. The parameters are the
-        fringe workbench's, and they carry sensible defaults whether or
+        The parameters are the fringe workbench's, and they carry sensible defaults whether or
         not anyone has ever opened it.
 
-        Switching it ON runs the pass on the Run worker (P8/Q7): an FFT
-        per channel per shown trace held the main thread for seconds with
-        a cursor change for company. The report and the redraw follow the
+        Switching it ON runs the pass on the Run worker: an FFT per
+        channel per shown trace would hold the main thread for seconds. The report and the redraw follow the
         pass, on the main thread.
         """
         self.smooth_cache.clear()
@@ -17368,7 +17317,7 @@ class App:
         # other is not. It is told whenever it exists at all, whatever view
         # is in front: a pop-out can be open and focused while the main
         # window still shows the Plot tab, and gating the call on an active
-        # tab is what left that pop-out painting the old curve (R17 F2).
+        # tab would leave that pop-out painting a stale curve.
         # Which surfaces repaint is the workbench's decision, not this
         # switch's.
         wb = getattr(self, "_fringe", None)
@@ -17387,11 +17336,10 @@ class App:
             return
 
         def after():
-            # THE PLOT FIRST. The report is a log line about the pass, and
-            # before R17 it ran ahead of the redraw: one channel cleaned
-            # without a detected fringe made it raise, the redraw below
-            # never happened, and the switch looked dead (F1). A report can
-            # fail; a repaint the user asked for cannot wait on it.
+            # THE PLOT FIRST. The report is a log line about the pass; one
+            # channel cleaned without a detected fringe can make it raise,
+            # and the redraw must not depend on it. A report can fail; a
+            # repaint the user asked for cannot wait on it.
             self._redraw()
             try:
                 if self.show_notch.get() \
@@ -17437,7 +17385,7 @@ class App:
                 except Exception as e:
                     self._logline("  DEFRINGE FAIL %s: %r" % (r["label"], e))
             # the caller's own completion callback, so the in-line branch
-            # gets the same redraw-then-report order as the worker one (F1)
+            # gets the same redraw-then-report order as the worker one
             if callable(then):
                 then()
             return
@@ -17561,7 +17509,7 @@ class App:
         # _tab_load rebind the live names onto them), so the clears above
         # reach the front tab only. A parameter edited from tab 2 has to
         # invalidate tab 1 as well, or tab 1 comes back to a curve cleaned
-        # at a setting that no longer exists (F5).
+        # at a setting that no longer exists.
         self._drop_session_caches(label, gates)
         if not self.results or getattr(self, "_restoring", False):
             return
@@ -18210,9 +18158,9 @@ class App:
 
         The two boxes are free text, so the value is sanitised for a
         one-line legend entry: any newline / tab becomes a space and the
-        result is capped at BRANCH_LABEL_MAX characters. A pasted
-        paragraph used to give a multi-line legend key, and a 500-character
-        label pushed the legend off the figure."""
+        result is capped at BRANCH_LABEL_MAX characters, so a pasted
+        paragraph cannot give a multi-line legend key or push the legend
+        off the figure."""
         try:
             if not self.legend_branch_tags.get():
                 return ""
@@ -18427,7 +18375,7 @@ class App:
         except (ValueError, tk.TclError, AttributeError):
             return None
 
-    # ---- R9b: colour depth, per-trace colours, key placement ----------
+    # ---- colour depth, per-trace colours, key placement ---------------
     def _cmap_discrete_n(self, n_shown=None):
         """The number of quantized colour steps, or None for continuous.
 
@@ -18616,7 +18564,7 @@ class App:
     def _key_clear_of_cbar(self, cb, loc, anchor):
         """Step an OUTSIDE legend past a colorbar on the SAME side.
 
-        R9b item 1: the two now draw together, and 'outside right' is
+        The two now draw together, and 'outside right' is
         anchored at axes fraction 1.02, which is exactly where the bar
         lands. Move the anchor past the bar, in AXES fractions.
 
@@ -18838,7 +18786,7 @@ class App:
         auto = getattr(self, "auto_key", None) is None or self.auto_key.get()
         auto_cbar = (auto and continuous and self.legend_on.get()
                      and not self.colorbar_on.get() and len(entries) > 10)
-        # R9b item 1: the bar and the key say different things -- the bar
+        # The bar and the key say different things -- the bar
         # reads the scale, the key names the traces -- so ticking both now
         # draws both. The ONE case that still suppresses the key is the
         # automatic switch, whose whole job is to replace a legend too
@@ -18933,7 +18881,7 @@ class App:
         """Label each curve at its right end with its value (legend
         alternative). Labels are nudged apart vertically so close values
         stay readable, and carry the Legend box's direct-label look:
-        size, distance, weight and box / halo backing (R9b item 4)."""
+        size, distance, weight and box / halo backing."""
         fs, _dpad, _dkw = self._direct_text_kw()
         _ovc = self._direct_label_color()
         items = []
@@ -18969,8 +18917,8 @@ class App:
 
     def _make_legend(self, handles, labels):
         """Build a legend on self.ax from the Legend-panel controls and
-        style it. Used by overlay AND inspect mode (inspect used to hard-
-        code fontsize=8/loc=best and ignore every legend setting)."""
+        style it. Used by overlay AND inspect mode, so both follow every
+        legend setting."""
         if not handles:
             return None
         handles = self._legend_bicolor(handles)
@@ -19073,7 +19021,7 @@ class App:
                     leg = self.ax.legend(handles, labels, loc="center",
                                          bbox_to_anchor=xy, **kw)
                 elif loc in LEG_OUTSIDE:
-                    # R9b item 1: this reflow REBUILDS the legend, so it
+                    # This reflow REBUILDS the legend, so it
                     # has to re-apply the colorbar clearance too
                     _an, _lc = self._key_anchor(loc)
                     leg = self.ax.legend(handles, labels,
@@ -19383,7 +19331,7 @@ class App:
     # A full redraw clears the figure, rebuilds every artist and strokes
     # every curve at full fidelity. That is right for one click and too
     # slow for a drag, where it runs once per step. So ONE change is
-    # still drawn exactly as before, and a RUN of changes (a slider drag,
+    # drawn in full, and a RUN of changes (a slider drag,
     # a held arrow, a spinning wheel) gets a stand-in frame per step and
     # the real draw once, when the hand stops:
     #
@@ -19394,11 +19342,11 @@ class App:
     #   * the zoom box is drawn over the picture already on screen;
     #   * the second and later steps of a wheel zoom or a pan repaint with
     #     the curves thinned to the pixel columns they cover;
-    #   * the second and later steps of any other run are rebuilt as
-    #     before and painted with thinned curves.
+    #   * the second and later steps of any other run are rebuilt in
+    #     full and painted with thinned curves.
     #
     # Every stand-in is followed by the real thing: _settle_now runs the
-    # same full rebuild (or the same full paint) the old path ran, so the
+    # same full rebuild (or the same full paint) a single change gets, so the
     # figure that settles is the one a direct _redraw_now would have
     # drawn. Nothing here ever leaves thinned data in an artist: the swap
     # lives inside plotfast.draft_lines and is undone before it returns,
@@ -19747,8 +19695,7 @@ class App:
             self._settle_now()
 
     def _settle_now(self):
-        """The real draw. 'rebuild' is the full redraw the old path ran
-        for every step; 'paint' redraws standing artists at full quality
+        """The real draw. 'rebuild' is the full redraw; 'paint' redraws standing artists at full quality
         after a thinned frame."""
         kind = getattr(self, "_settle_kind", None)
         self._settle_cancel()
@@ -19798,7 +19745,7 @@ class App:
         try:
             lines = plotfast.heavy_lines(self.fig)
             if not lines:
-                self.canvas.draw_idle()    # nothing to thin: the old paint
+                self.canvas.draw_idle()    # nothing to thin: a plain paint
                 return
             # a loc="best" legend settles where it sits from the FULL
             # curves, before they are thinned for this frame
@@ -19889,7 +19836,7 @@ class App:
         Only the two draws measured over a second get one: building the
         3D sheet (6.1 s on 19 traces) and the first defringe pass
         (3.5 s). Everything else finishes faster than a cue could be
-        read, and a flicker of watch cursor is worse than none (F9)."""
+        read, and a flicker of watch cursor is worse than none."""
         try:
             if not self.results or not self._shown():
                 return ""
@@ -19968,7 +19915,6 @@ class App:
                         w.configure(cursor=cur)
                     except tk.TclError:
                         pass
-                self._status_shown = None
                 try:
                     self._update_status()
                 except Exception as e:
@@ -20251,7 +20197,7 @@ class App:
             # 0.04 / 0.95 / 0.06 rather than 0.02 / 0.98 / 0.04: a 3D axes
             # hangs its tick labels and axis titles OUTSIDE the cube, and
             # measured on the ink itself they crossed the right edge of
-            # a 636 px canvas at the old numbers (F11). The margin alone
+            # a 636 px canvas at the tighter numbers. The margin alone
             # cannot save a narrower one - see _wf3d_fit_zoom.
             _m = {"right":  (0.04, 0.80, 0.96, 0.06),
                   "left":   (0.19, 0.95, 0.96, 0.06),
@@ -20921,8 +20867,8 @@ class App:
         except (AttributeError, tk.TclError):
             return "--"
         if name == "bicolor":
-            # every consumer that cannot stack two artists - a filled 3D
-            # ridge EDGE, _trace_ls - degrades to the historical dashed.
+            # every consumer that cannot stack two artists, such as a
+            # filled 3D ridge EDGE, falls back to plain dashed.
             # The 2D and 3D line paths split it in _bicolor_split instead.
             return "--"
         if name != "custom":
@@ -21153,10 +21099,6 @@ class App:
             kw.update(self._decomp_kw(lw))
         return kw
 
-    def _trace_ls(self, r):
-        """Just the linestyle of one trace (2D and 3D edges)."""
-        return self._trace_line_kw(r, 1.0)["ls"]
-
     def _sync_decomp_row(self):
         """Grey out what the current pick cannot use: the Pattern box only
         matters on 'custom', the marker size only once there is a marker.
@@ -21250,7 +21192,7 @@ class App:
             step = float(self.wf_step.get())
         except ValueError:
             step = 0.0
-        # R9b item 2: nineteen absorbance curves at a 0.2 step are one
+        # Nineteen absorbance curves at a 0.2 step are one
         # black smear. Auto separation measures the gap the traces need
         # and uses that instead.
         # v1.5.1 reference: with one chosen, every drawn absorbance curve
@@ -21334,7 +21276,7 @@ class App:
                 xs = x[np.isfinite(x)]
                 # A trace with no finite y (a raw-only [S+B] record, say) has
                 # no median to sit at: nanmedian warns and answers NaN, and
-                # the label goes nowhere. Such a trace gets no label (F4).
+                # the label goes nowhere. Such a trace gets no label.
                 if len(xs) and np.any(np.isfinite(y)):
                     self.ax.text(np.nanmax(xs), np.nanmedian(y), "%.1f" %
                                  r["pressure_val"], fontsize=7, va="center",
@@ -21486,8 +21428,8 @@ class App:
 
         # Z (absorbance) range from the Axis-limits boxes; blank = auto.
         # Auto = the FULL data range; the optional "Clip Z spikes" checkbox
-        # caps it at the 99th percentile (it used to clip silently, which
-        # cut real data). Type a Z max to override either.
+        # caps it at the 99th percentile (never silently, since that cuts
+        # real data). Type a Z max to override either.
         def fv(s):
             try:
                 return float(s.get())
@@ -21568,17 +21510,17 @@ class App:
                 # light the shape the eye actually sees: the same box
                 # aspect set at the end of this method, so the hillshade
                 # does not depend on nm-vs-GPa-vs-absorbance units.
-                # Strength is the Relief strength control (R14).
+                # Strength is the Relief strength control.
                 relief_kw={"box_aspect": _box_aspect,
                            "strength": self._wf3d_relief_strength()},
                 underside=bool(self.wf3d_surf_fill.get()),
                 underside_kw=self._surf_fill_kw(),
-                # Show mesh: the sheet's own quad edges (R14)
+                # Show mesh: the sheet's own quad edges
                 **self._wf3d_mesh_kw())
             self._apply_aa(
                 [_surf_art] + list(getattr(_surf_art, "_sparta_underside",
                                            None) or []))
-            # R9b item 7: everything between two rows of this sheet is
+            # Everything between two rows of this sheet is
             # interpolation. Draw the MEASURED traces on it, at their own
             # series values, so real data reads as real data.
             if bool(self._safe_get(getattr(self, "wf3d_surf_ridges", None),
@@ -21897,8 +21839,8 @@ class App:
                 pane.pane.set_edgecolor((1, 1, 1, 0))
                 pane.pane.set_alpha(_pal)
         self._apply_grid(self.ax, is3d=True)
-        # box frame: mpl3d omits edges depending on the view (Nhan's
-        # missing-left-border bug). Draw them explicitly per the Box frame
+        # box frame: mpl3d omits edges depending on the view (a missing
+        # left border, for one). Draw them explicitly per the Box frame
         # mode: 'open front' skips the three edges meeting at the corner
         # nearest the viewer so nothing sits between you and the data.
         try:
@@ -22060,7 +22002,7 @@ class App:
             if loc in ("right", "left"):
                 cb.ax.yaxis.labelpad = 8
             self._wf3d_cbar_loc = loc
-        # R9b item 1: the key and the bar coexist in the 3D scene too.
+        # The key and the bar coexist in the 3D scene too.
         if (self.legend_on.get()
                 and not (getattr(self, "legend_direct", None) is not None
                          and self.legend_direct.get())):
@@ -22595,7 +22537,7 @@ class App:
             """Read the boxes into target. The point-count fields are
             CLAMPED to SMOOTH_INT_BOUNDS: they index arrays, and a typo
             ('60000' points of density window on a 5360-point spectrum, or
-            a negative window) used to reach the filters and raise on every
+            a negative window) would reach the filters and raise on every
             redraw - once per keystroke with Live preview on."""
             for k, v in vars_.items():
                 if isinstance(v, tk.BooleanVar):
@@ -23195,7 +23137,7 @@ class App:
         Safe cannot be asked to convey state with a tint alone - and on a
         built-in it sits to the left of the padlock.
 
-        SIGNATURE-GUARDED (R15-F/P1), on the pattern the notch list uses.
+        SIGNATURE-GUARDED, on the pattern the notch list uses.
         Two signatures, because the two kinds of change cost different
         things:
 
@@ -23367,16 +23309,16 @@ class App:
         every widget stays where it is.
 
         Returns True when every row followed. False means a row cannot be
-        retinted into what it should now be -- a formula that used to
-        typeset and no longer does, or a widget that has gone -- and the
+        retinted into what it should now be -- a formula that stopped
+        typesetting, or a widget that has gone -- and the
         caller rebuilds instead."""
         recs = getattr(self, "_qty_recs", None)
         if not recs:
             return False
         # _init_theme walks _content_labels and re-applies the background
         # each label was BORN with, so a row that is retinted here has to
-        # correct its record as well or the next theme switch puts the old
-        # colour back.
+        # correct its record as well or the next theme switch puts the
+        # earlier colour back.
         _cl = getattr(self, "_content_labels", None)
         _at = ({id(rec[0]): i for i, rec in enumerate(_cl)}
                if _cl is not None else {})
@@ -23766,15 +23708,13 @@ class App:
             return c
 
         def chip_rows(items, rows):
-            """Balanced rows that SPAN the card. The chips used to pack at
-            their natural width and leave a third of the row empty; every
-            chip now takes an equal share of the full width, so the block
+            """Balanced rows that SPAN the card. Every chip takes an equal
+            share of the full width rather than its natural width, so the block
             reads as one strip whatever the dialog is resized to.
 
             `rows` is the FLOOR, not the answer. Pack drops the children it
-            has no room for, silently, and at App text size 15 that ate the
-            last column chip ('As') off the end of its row (R4 item 2's
-            audit). The row count is raised until every chip's measured
+            has no room for, silently (at App text size 15, the last column
+            chip, 'As'). The row count is raised until every chip's measured
             natural width fits the work column."""
             n = len(items)
             _cf = self._F(-1, mono=True)
@@ -23825,13 +23765,11 @@ class App:
         tex_e.bind("<FocusOut>", _gh_set)
 
         # ---- live area: the second card ------------------------------------
-        # grow="both": the work column used to end under the Preview card's
-        # last line and leave a slab of bare ground beneath it -- ~290 px of
-        # it at 1600x900. The card now takes that height, and the four text
+        # grow="both": the card takes the height under the Preview card's
+        # last line (~290 px of bare ground at 1600x900), and the four text
         # lines are packed side="bottom" (fixed things first, rule 13), so
         # the slack lands in the typeset formula, which is the point of the
-        # panel, rather than under the problems line -- which is the dead
-        # slab an expanding Preview left last time.
+        # panel, rather than under the problems line.
         _cpvw = self._card(main, grow="both")
         _cpvw.pack(fill="both", expand=True, pady=(0, PAD_GROUP[0]))
         _cpvw.set_title(self._lf_header(_cpvw, "Preview", icon="eye"))
@@ -24129,8 +24067,8 @@ class App:
             "cmp_ref": self.cmp_ref, "cmp_kind": self.cmp_kind,
             "mask_on": self.mask_on, "spread_on": self.spread_on,
             # show_notch is the df switch and stays; the width and the
-            # three detection gates went to the fringe workbench in R10,
-            # so an old preset carrying them is simply read past.
+            # three detection gates belong to the fringe workbench, so an
+            # old preset carrying them is simply read past.
             "show_notch": self.show_notch,
             "raw_opacity": self.raw_opacity, "markers": self.markers,
             "title": self.title_v, "xlabel": self.xlabel_v, "ylabel": self.ylabel_v,
@@ -24426,11 +24364,10 @@ class App:
         self._logline("Loaded session <- " + path)
         self._logline("  (click Run to re-process the input folder)")
 
-    # ---- surface interpolation, for the curious (W1b [?] box) --------
+    # ---- surface interpolation, for the curious ([?] box) ------------
     def _open_interp_info(self):
         """What Straight and Smooth each do: one singleton window,
-        reachable from the 3D plot options and the 3D Printing section.
-        R9b item 8 dropped 'the math' from the title."""
+        reachable from the 3D plot options and the 3D Printing section."""
         if self._raise_existing("_interp_info_win") is not None:
             return
         win = tk.Toplevel(self.root)
@@ -24445,7 +24382,7 @@ class App:
 
     def _fill_interp_info(self):
         """(Re)build the [?] window's content in the live theme - the
-        typeset formulas are images in the old ink otherwise (rule 49)."""
+        typeset formulas are images in the previous ink otherwise (rule 49)."""
         win = getattr(self, "_interp_info_win", None)
         try:
             if win is None or not win.winfo_exists():
@@ -24517,8 +24454,7 @@ class App:
 
     def _about(self):
         """Basic program info and the door back to the welcome tour.
-        Everything About used to teach lives in the tour and the Guide
-        views now (R2 item 1); the body is docs/guide_content/
+        Teaching lives in the tour and the Guide views; the body is docs/guide_content/
         ABOUT_COPY.md wired verbatim, the header built from BRAND
         exactly as the top bar builds it (rule 43)."""
         if self._raise_existing("_about_win") is not None:
@@ -24629,7 +24565,7 @@ class App:
         txt.configure(state="disabled")
         # size the window to the copy rather than to a number tuned at one
         # text size, then hand the overflow to a scrollbar if the screen
-        # cap bit (R4 item 2: nothing may be unreachable)
+        # cap bit (nothing may be unreachable)
         try:
             win.update_idletasks()
             txt.configure(height=max(6, int(
@@ -25278,7 +25214,7 @@ class App:
         of engine's six frozen base columns. Two columns of one name in
         one file is a silent data loss: load_processed_folder finds its
         columns BY NAME and keeps the later one, so re-loading the export
-        read the formula as the absorbance (Nhan, R20 H2). A header the
+        read the formula as the absorbance. A header the
         file already carries is written as "<header>_formula" instead, and
         the rename is logged once, in words that say which column took the
         name. `want` is the tick list the writer is working from, so the
@@ -25445,9 +25381,8 @@ class App:
                 branch = self._branch_of(r) if cd_names else None
                 twin = self._abs_csv_name(r)
                 # two points that would land on ONE name keep both files:
-                # 12.500 and 12.501 both print "12.50", and the R19 branch
-                # writer already answered that with a -2, -3 ... on the
-                # value part rather than a silent overwrite
+                # 12.500 and 12.501 both print "12.50", so the value part
+                # takes a -2, -3 ... rather than a silent overwrite
                 base_p, n = rec["pressure_str"], 1
                 while self._abs_csv_name(rec, branch) in taken:
                     n += 1
@@ -25663,7 +25598,7 @@ class App:
         # the right edge: it fills its row and re-wraps at whatever width
         # the row hands it, exactly as the section's own status line does
         # (the builder above). A FIXED wraplength would leave a dead column
-        # of empty ground (Nhan, R14 A4).
+        # of empty ground.
         def _wrap_export_status(e, w=self._export_status):
             want = max(80, int(e.width) - 2)
             try:
@@ -25691,10 +25626,9 @@ class App:
                 pass
         self._iconize_buttons(win)
         # The two cards and the note ask for far less than the height the
-        # dialog idiom hands them, so the window came out with a band of
-        # empty ground under the note (Nhan, R20 H1: about 90 px of it,
-        # which was the reserve R20-C kept back for a status line that is
-        # not packed yet). The WIDTH stays the idiom's, because the
+        # dialog idiom hands them, which would leave a band of empty
+        # ground under the note (about 90 px, the reserve for a status
+        # line that is not packed yet). The WIDTH stays the idiom's, because the
         # requested width here is only the cards' natural width and the
         # Destination entry is what stretches; the HEIGHT is whatever the
         # packed children ask for, re-applied every time the status line
@@ -25955,7 +25889,7 @@ if __name__ == "__main__":
         # on the way through. That wrote the developer's live
         # settings file every time the gate ran, so a selftest
         # could silently move the remembered folders, theme or text size
-        # (observed drift, v1.4.9 round R1a). Point SETTINGS_PATH at a
+        # (observed drift). Point SETTINGS_PATH at a
         # throwaway copy first: the gate still exercises the real
         # load-settings path, and the file on disk is untouchable.
         # tests/conftest.py does the same thing for the suite.
