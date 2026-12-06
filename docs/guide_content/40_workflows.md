@@ -1,6 +1,6 @@
 RECIPES: DATA AND FILES
 
-Seven tasks, step by step. The other Recipes view covers analysis and
+Eight tasks, step by step. The other Recipes view covers analysis and
 figures.
 
 
@@ -21,7 +21,8 @@ REDUCE A FOLDER
 
 FIX A FILE NAME THAT DID NOT PARSE
 
-  1. Read the SKIP reason in Progress. Troubleshooting explains each
+  1. Press Details on the skipped-files banner above the plot, or
+     read the SKIP reason in Progress. Troubleshooting explains each
      reason.
   2. Open the button under the Input box and press 'Guess format'.
   3. Check the count "matched N / M files" and the red rows.
@@ -55,7 +56,8 @@ EXPORT DATA
   3. In the dialog, set Destination. Tick Crop and type two
      wavelengths to keep one range.
   4. Press Export. SPARTA writes one CSV per loaded trace and one
-     _export.provenance.json.
+     _export.provenance.json. 'Include notes file' also copies
+     SPARTA_notes.txt; it is on when the notes hold your text.
   5. For the selected trace alone, press Ctrl+D. In the data table,
      press 'Copy all (TSV)' or 'Open in Excel'.
 
@@ -85,20 +87,33 @@ SAVE AND REUSE A PRESET
      project...' restores everything from that .json file.
 
 
+KEEP NOTES WITH A RUN
+
+  1. Run a folder, or press 'Load previous run...'.
+  2. In Guide / notes, pick 'My notes', then Scope: This folder.
+  3. Fill the template fields and write under Notes:. The text saves
+     as you type, to SPARTA_notes.txt in the output folder.
+  4. Each Run rewrites only the run record at the end of the file.
+  5. Pressure calculator > 'Add to notes' adds a dated pressure line.
+  6. The Export dialog copies the file with 'Include notes file'.
+
+
 WORK FROM THE COMMAND LINE
 
   1. In a terminal in the program folder, type one of:
 
       python cli.py reduce FOLDER [--out DIR] [-v]
       python cli.py export FOLDER --out DIR [--columns a,b]
-                           [--crop LO,HI]
+                           [--crop LO,HI] [--notes | --no-notes]
       python cli.py figure FOLDER --out FILE [--preset FILE]
                            [--size WxH] [--dpi N]
 
   2. reduce writes one CSV per trace, by default to FOLDER_absorbance.
      export writes the Export dialog's CSVs. --columns takes
      absorbance, defringed, smoothed, formula and cd_tagged; --crop is
-     in nm. figure saves a .png, .pdf or .svg; --size is in inches.
+     in nm. --notes or --no-notes forces the notes file copy; the
+     default copies it when it holds notes. figure saves a .png, .pdf
+     or .svg; --size is in inches.
   3. export and figure need a desktop session and take about 15 to
      20 s. No window opens.
   4. Raw files are read with the built-in name format. Your settings

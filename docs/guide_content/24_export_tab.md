@@ -67,6 +67,9 @@ EXPORT > DATA FILES
   range, for that export alone, and so do its Analysis columns
   ticks. The CSV columns view defines every
   column. These ticks are not part of a preset or project.
+  'Include notes file' copies the folder's SPARTA_notes.txt too. It
+  is on when the notes hold your text. A notes file already in the
+  Destination with other text is kept, not replaced.
 
 
 EXPORT > 3D PRINTING

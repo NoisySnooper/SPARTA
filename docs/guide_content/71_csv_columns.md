@@ -62,6 +62,24 @@ OTHER FILES FROM THE MAIN WINDOW
   '# trace:' and '# tool:'.
 
 
+BAND FIT TABLE
+
+  band_fit.csv, from 'Save table...' in the Band fit window. One row
+  per band per fitted trace. Each center, fwhm, height, area and eta
+  column has an _err twin after it, its 1-sigma uncertainty.
+
+  Column                          Content
+  label, pressure, pressure_str   the trace and its series value
+  band, shape, baseline           band number and the model
+  center_cm1, center_nm           band center
+  fwhm_cm1, height, area          width, peak height, area
+  eta                             Lorentzian fraction, Pseudo-Voigt
+  window_lo_cm1, window_hi_cm1    the fit window
+  npts, redchi, r2, rms           points fitted and fit quality
+  noise_sigma, weighting          noise estimate and weighting used
+  converged, message              yes for a trusted fit; the warnings
+
+
 FILES FROM THE FRINGE WORKBENCH
 
   cleaned_spectrum_<stem>_<stamp>.csv, from 'Export cleaned

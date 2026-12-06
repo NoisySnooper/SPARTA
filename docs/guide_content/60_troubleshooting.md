@@ -24,9 +24,14 @@ SYMPTOMS
   New output folder     old one held files       press Open output
   No _notch CSV file    columns are inline       open the trace CSV
   Profile refused       grammar problem          read the list shown
+  Curves look coarse    preview during a drag    let go; it redraws
 
   "Run writes nothing": the log reads "Viewer mode: nothing written."
   A folder of *_absorbance.csv files is plotted, not reduced.
+
+  "Curves look coarse": while a slider drags, or the plot wheels or
+  pans, SPARTA draws a lighter preview. The exact figure follows when
+  the motion stops, and always before a save or a copy.
 
 
 SKIP REASONS
@@ -63,6 +68,9 @@ SLOW OR OLDER MACHINES
   > 3D PLOT OPTIONS. Lower '3D detail (points/ridge)'. For slow pane
   dragging, turn on Performance mode in the Settings panel. The
   Windows 7 package leaves some shortcuts unbound.
+
+  At start, a small card with the SPARTA wordmark reads "Loading..."
+  until the main window has painted.
 
 
 LAST RESORT

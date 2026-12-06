@@ -84,7 +84,7 @@ SEE WHERE THE ABSORBANCE CANNOT BE TRUSTED
 SHOW THE SPREAD OF REPEATED SCANS
 
   1. Run a raw folder with retakes (_2, _3 files).
-  2. Tick 'Show repeat spread (+/- 1 SD)' in DATA > COMPARE & QUALITY.
+  2. Tick 'Show repeat spread (±1 SD)' in DATA > COMPARE & QUALITY.
      It is off while Compare to names a reference.
 
 
@@ -94,3 +94,34 @@ VIEW A PRESSURE SERIES AS A HEAT MAP
   2. The series value runs up the side. The Y axis channel sets the
      color.
   3. With C and D both shown, only the compression branch is drawn.
+
+
+FIT ABSORPTION BANDS
+
+  1. Press Ctrl+B, or Tools > 'Band fit...'. It needs loaded traces.
+  2. Pick the trace. Data picks Absorbance, 'As plotted (defringe)'
+     or Smoothed.
+  3. Drag across the plot to set the window, or type From and to.
+     'Whole trace' takes all of it.
+  4. Set Bands (1 to 8), Shape and Baseline. Centers is optional;
+     blank finds the bands.
+  5. Press Fit, or Return. Result gives the reduced chi-square: near
+     1 fits within the noise. It means nothing on Smoothed data.
+  6. 'Fit all traces' (Ctrl+Return) fits every trace in pressure
+     order, each seeded from the one before. 'Parameter vs pressure'
+     plots Center, FWHM, Area or Height with 1-sigma error bars.
+  7. 'Save table...' writes band_fit.csv. The fit always runs in
+     cm-1; Unit sets only the plot and the typed values.
+
+
+CONVERT A RUBY LINE TO PRESSURE
+
+  1. Press Ctrl+P, or Tools > 'Pressure calculator...'.
+  2. Type the R1 wavelength in nm and its 'Uncertainty (1σ)'.
+  3. Set 'Zero-pressure R1' to your own ruby at ambient pressure.
+  4. Type Temperature in K (15 to 600) only when the zero-pressure
+     line was not measured at the sample's temperature.
+  5. Pick the Scale. Ruby2020 (Shen et al. 2020) is the default.
+  6. Read P = x +/- y GPa under Result. Copy (Alt+C) copies it.
+  7. 'Add to notes' (Alt+A or Enter) copies 'P +/- sigma GPa', adds
+     a dated line to the folder notes and closes. No trace changes.

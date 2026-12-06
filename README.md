@@ -28,6 +28,13 @@ from diamond-anvil-cell experiments. Developed for NSLS-II beamline 22-IR-1
 - Compares every trace with a reference (difference or ratio), shades the
   wavelengths where the absorbance cannot be trusted, draws the spread of
   repeated scans, and maps a pressure series as a heat map.
+- Fits Gaussian, Lorentzian or pseudo-Voigt bands with a baseline and
+  1-sigma uncertainties, one trace or a whole pressure series (Tools >
+  Band fit, Ctrl+B). Turns a ruby R1 line into a pressure on four
+  published scales (Tools > Pressure calculator, Ctrl+P).
+- Keeps a plain-text notes file, `SPARTA_notes.txt`, in each run's output
+  folder: a short template, your notes, and a run record every Run
+  rewrites.
 - A command line (`python cli.py reduce|export|figure`) reduces a folder,
   writes the CSVs or saves a figure without opening a window.
 - Journal presets (Nature, Science, RSI/AIP, APS, Elsevier) set the column
@@ -119,6 +126,15 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
 | `fringe_panel.py` | the Fringe workbench: FFT view, cards, solve, series |
 | `fringe_popout.py` | the pop-out replica of the original window |
 | `export3d.py` | surface grid, relief shading, watertight binary STL |
+| `bandfit.py` | band fitting: Gaussian, Lorentzian, pseudo-Voigt, baseline, uncertainties, series |
+| `bandfit_panel.py` | the Band fit window |
+| `pressure.py` | ruby pressure scales and the thermal correction |
+| `pressure_dialog.py` | the Pressure calculator window |
+| `specops.py` | reference difference and ratio, validity mask, repeat statistics, heat map grid |
+| `plotfast.py` | fast-redraw helpers: thinned drag frames, blit layer, legend placement |
+| `notes_store.py` | the folder notes file, `SPARTA_notes.txt` |
+| `cli.py` | the command line: reduce, export, figure |
+| `splash.py` | the start-up card |
 | `guide_tour.py` | the guided tour, the welcome card, the guide loader, the quick start and panel guide texts |
 | `quickstart_pdf_build.py` | writes docs/QUICKSTART.pdf and this README's Quick start from one text |
 | `ui_prefs.py` | App font, section order, Quick Access pins |
@@ -133,6 +149,16 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
 
 ## Changelog
 
+- **v1.5.1**: band fitting (Tools > Band fit, Ctrl+B) and a ruby pressure
+  calculator (Tools > Pressure calculator, Ctrl+P); Compare and quality:
+  difference and ratio to a reference, unreliable-region shading, the
+  repeat spread band; a Heat map mode (key 5); optional analysis columns in
+  the Export dialog; a command line (`cli.py reduce|export|figure`); folder
+  notes with a run record, copied by exports; a Simple view switch and a
+  "?" on every section header; a skipped-files banner in place of the
+  warning box; faster slider drags, wheel and pan; a start-up card; the
+  settings file is now `.sparta_settings.json`, copied once from the old
+  name.
 - **v1.5.0**: one defringe pipeline, from Matthew R. Diamond's program, for
   the plot, a Run, every export and the thickness read; a channel with no
   detected fringe stays raw; one CSV per trace, its columns ticked in

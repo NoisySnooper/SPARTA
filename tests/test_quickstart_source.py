@@ -145,3 +145,73 @@ def test_panel_guide_headings_are_gate_shaped():
     for ln in guide_tour.PANEL_GUIDE.splitlines()[1:]:
         if ln[:1].isalpha() and ln == ln.upper():
             assert " > " in ln, ln
+
+
+# ---------------------------------------------------------------------------
+# G3b: the guide files name what v1.5.1 added, and the manifest holds
+# ---------------------------------------------------------------------------
+GUIDE = os.path.join(ROOT, "docs", "guide_content")
+
+
+def _guide(name):
+    with open(os.path.join(GUIDE, name), "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def _all_guide_text():
+    names = sorted(n for n in os.listdir(GUIDE) if n[:1].isdigit()
+                   and n.endswith(".md"))
+    return [(n, _guide(n)) for n in names] + [
+        ("PANEL_GUIDE", guide_tour.PANEL_GUIDE)]
+
+
+def test_the_shortcut_table_lists_the_tool_windows():
+    rows = [ln.split() for ln in _guide("50_shortcuts.md").splitlines()]
+    keys = set(r[0] for r in rows if r)
+    assert {"Ctrl+B", "Ctrl+P"} <= keys
+
+
+def test_the_repeat_spread_label_matches_the_program():
+    import app
+    label = app.SPREAD_LABEL
+    for name, text in _all_guide_text():
+        assert "+/- 1 SD" not in text, name
+    assert label in _guide("23_data_tab_formulas.md")
+    assert label in _guide("41_recipes_analysis.md")
+    assert label in guide_tour.PANEL_GUIDE
+
+
+def test_the_guide_names_the_new_labels():
+    import app
+    flat = " ".join(t for _n, t in _all_guide_text())
+    for s in (app.PRESSURE_APPLY_LABEL, "Include notes file",
+              "SPARTA_notes.txt", ".sparta_settings.json", "Simple view",
+              "in Full view", "Copy list", "--no-notes"):
+        assert s in flat, s
+    for _val, txt in app.NOTES_SCOPES:
+        assert txt in flat, txt
+
+
+def test_the_manifest_is_valid_and_matches_the_files():
+    man = guide_tour.load_manifest()
+    assert man is not None
+    views = man["views"]
+    names = [v["view"] for v in views]
+    assert man["dropdown_order"] == names
+    gated_text = ""
+    for v in views:
+        if v.get("file"):
+            text = _guide(v["file"])
+            assert text.splitlines()[0] == v["title_line"], v["file"]
+            if v["gate"] == "section_headings":
+                gated_text += text + "\n"
+    gate = man["honesty_gate"]
+    assert set(gate["files_carrying_gated_headings"]) == set(
+        v["file"] for v in views
+        if v.get("file") and v["gate"] == "section_headings")
+    lines = set(gated_text.splitlines())
+    for h in gate["gated_headings_used"]:
+        assert h in lines, h
+    for ln in lines:
+        if ln[:1].isalpha() and ln == ln.upper() and " > " in ln:
+            assert ln in gate["gated_headings_used"], ln

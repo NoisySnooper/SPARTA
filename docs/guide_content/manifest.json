@@ -1,7 +1,7 @@
 {
   "schema": "sparta_guide_content/v1",
   "written_for": "SPARTA v1.5.1",
-  "source_of_truth": "app.py, engine.py, formulas.py, smoothing.py, fringe_panel.py, fringe_detect.py, fringe_materials.py, specops.py, cli.py at commit e518373",
+  "source_of_truth": "app.py, engine.py, formulas.py, smoothing.py, fringe_panel.py, fringe_detect.py, fringe_materials.py, specops.py, cli.py, bandfit.py, bandfit_panel.py, pressure.py, pressure_dialog.py, notes_store.py, splash.py, plotfast.py at commit bfdcff4",
   "consumer": "guide_tour.guide_views builds the Guide / notes dropdown from `views` in `dropdown_order`; fringe_panel.guide_text reads 30_fringe_workbench.md for the pane beside the fringe charts",
   "format_contract": {
     "line_width": "wrapped at or under 72 characters",
@@ -40,10 +40,12 @@
       "LEFT PANEL > NAME FORMAT",
       "LEFT PANEL > RESCAN",
       "LEFT PANEL > PROGRESS AND GUIDE / NOTES",
+      "TOP BAR > TOOLS",
       "TOP BAR > THEME",
       "TOP BAR > SETTINGS",
       "PLOT AREA > SESSION TABS",
       "PLOT AREA > DATA TABLE",
+      "PLOT AREA > SKIPPED FILES",
       "PLOT > PLOT MODE",
       "PLOT > STACKED & 3D",
       "PLOT > 2D PLOT OPTIONS",
@@ -89,14 +91,14 @@
       "file": "40_workflows.md",
       "title_line": "RECIPES: DATA AND FILES",
       "gate": "exempt",
-      "notes": "Reduce a folder, fix a file name, compare traces, export data, reload a previous run, save and reuse a preset, work from the command line. File name kept for quickstart_pdf_build.py."
+      "notes": "Reduce a folder, fix a file name, compare traces, export data, reload a previous run, save and reuse a preset, keep notes with a run, work from the command line. File name kept for quickstart_pdf_build.py."
     },
     {
       "view": "Recipes: analysis and figures",
       "file": "41_recipes_analysis.md",
       "title_line": "RECIPES: ANALYSIS AND FIGURES",
       "gate": "exempt",
-      "notes": "Remove fringes, measure thickness, smooth, make a waterfall, export a figure, print a 3D model, compare with a reference, shade unreliable regions, show the repeat spread, view a heat map."
+      "notes": "Remove fringes, measure thickness, smooth, make a waterfall, compare with a reference, shade unreliable regions, show the repeat spread, view a heat map, fit bands, convert a ruby line to pressure."
     },
     {
       "view": "Naming system",
@@ -162,7 +164,7 @@
       "file": "71_csv_columns.md",
       "title_line": "CSV COLUMNS",
       "gate": "exempt",
-      "notes": "Every CSV file and column the program writes, checked against engine.write_absorbance_csv, app._write_final_csvs, formulas.write_quantity_csv, the fringe_panel writers and the Export dialog analysis columns."
+      "notes": "Every CSV file and column the program writes, checked against engine.write_absorbance_csv, app._write_final_csvs, formulas.write_quantity_csv, the fringe_panel writers the Export dialog analysis columns and bandfit.write_bandfit_csv."
     },
     {
       "view": "Troubleshooting",
@@ -176,7 +178,7 @@
       "file": "50_shortcuts.md",
       "title_line": "KEYBOARD SHORTCUTS",
       "gate": "exempt",
-      "notes": "Checked against _bind_shortcuts and the plot context menu."
+      "notes": "Checked against _bind_shortcuts, the plot context menu and the two tool windows."
     },
     {
       "view": "Panel guide",
@@ -212,7 +214,7 @@
     "Panel guide",
     "My notes"
   ],
-  "dropdown_order_rationale": "Tasks first (quick start, then the seventeen recipes), then the naming specification, then the panel reference in window order, then the reference material, then troubleshooting and the shortcut list. An unknown stored ref_view falls back, so renamed views are safe.",
+  "dropdown_order_rationale": "Tasks first (quick start, then the eighteen recipes), then the naming specification, then the panel reference in window order, then the reference material, then troubleshooting and the shortcut list. An unknown stored ref_view falls back, so renamed views are safe.",
   "pdf": {
     "builder": "quickstart_pdf_build.py",
     "output": "docs/QUICKSTART.pdf",

@@ -34,11 +34,11 @@ DATA > SMOOTHING
 
 DATA > COMPARE & QUALITY
 
-  Control                         What it does             Default
-  Compare to                      reference trace          None
-  Difference, Ratio               trace minus or over it   Difference
-  Shade unreliable regions        gray bands per reason    off
-  Show repeat spread (+/- 1 SD)   band over the retakes    off
+  Control                      What it does             Default
+  Compare to                   reference trace          None
+  Difference, Ratio            trace minus or over it   Difference
+  Shade unreliable regions     gray bands per reason    off
+  Show repeat spread (±1 SD)   band over the retakes    off
 
   They work in Overlay, 2D stacked and Inspect. Hover a grayed-out
   control to read why it is off.

@@ -8,6 +8,10 @@ Files and figures
   F5             Rescan the input folder
   Enter (input)  Rescan, and remember that folder
 
+Tool windows
+  Ctrl+B         Band fit (Return fits, Ctrl+Return fits all)
+  Ctrl+P         Pressure calculator (Alt+C Copy, Alt+A Add to notes)
+
 Editing
   Ctrl+Z         Undo
   Ctrl+Y         Redo  (also Ctrl+Shift+Z)
