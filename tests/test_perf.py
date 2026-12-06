@@ -838,6 +838,117 @@ def test_resize_waits_out_the_steps_of_a_slow_window_drag(a, monkeypatch):
         del a._cfg_gaps[:]
 
 
+class _Settled(_Resize):
+    """The resize rule on a hand-moved clock, with the real canvas resize:
+    the figure really changes size and really rebuilds. Counts the
+    rebuilds a settled resize asks for and puts the size back after."""
+
+    def __init__(self, a, monkeypatch):
+        import types
+        self.a, self.ns = a, types.SimpleNamespace
+        self.now = 1000.0
+        monkeypatch.setattr(a, "_cfg_clock", lambda: self.now)
+        self.drop_timer()
+        a._cfg_evt = None
+        a._cfg_last = None
+        a._cfg_sized = True
+        del a._cfg_gaps[:]
+        self.rebuilds = 0
+        real = a._resize_rebuild
+
+        def counted():
+            self.rebuilds += 1
+            real()
+        monkeypatch.setattr(a, "_resize_rebuild", counted)
+        self.home = a._figure_px()
+
+    def settle_at(self, w, h):
+        self.now += 5.0                  # a new gesture
+        self.canvas(self.now, w, h)
+        self.tick(self.now + 1.0)
+        _turn(self.a)                    # the one paint resize queued
+
+    def restore(self):
+        self.drop_timer()
+        self.settle_at(*self.home)
+        self.a._cfg_evt = None
+        self.a._cfg_last = None
+        del self.a._cfg_gaps[:]
+
+
+@gui
+def test_settled_shrink_shows_what_a_direct_rebuild_shows(a, monkeypatch):
+    """The margins tight_layout gave the old size are not reused at the
+    new one: after the resize settles, the canvas holds exactly the
+    picture a rebuild at that size draws, and the x label is inside the
+    figure."""
+    _load(a)
+    r = _Settled(a, monkeypatch)
+    try:
+        w, h = r.home
+        r.settle_at(w - 160, h - 140)
+        assert a._figure_px() == (w - 160, h - 140)
+        assert r.rebuilds == 1
+        shown = _screen(a).copy()
+        renderer = a.canvas.get_renderer()
+        bb = a.ax.xaxis.label.get_window_extent(renderer)
+        assert 0 <= bb.y0 and bb.y1 <= h - 140
+        assert 0 <= bb.x0 and bb.x1 <= w - 160
+        a._redraw_now()
+        a.canvas.draw()
+        assert np.array_equal(shown, _screen(a))
+    finally:
+        r.restore()
+        quiesce(a)
+
+
+@gui
+def test_a_burst_of_configures_rebuilds_once(a, monkeypatch):
+    """A drag sends a storm of Configures; the figure is rebuilt once, for
+    the last size, when it settles, and not at all while it lasts."""
+    _load(a)
+    r = _Settled(a, monkeypatch)
+    try:
+        w, h = r.home
+        t = r.now + 5.0
+        for i in range(12):
+            r.canvas(t + 0.01 * i, w - 10 * i, h - 5 * i)
+            if i % 4 == 3:
+                r.tick(t + 0.01 * i + 0.02)    # due too early: not quiet
+        assert r.rebuilds == 0
+        r.tick(t + 0.11 + a.RESIZE_SETTLE_MS / 1000.0 + 0.002)
+        assert r.rebuilds == 1
+        assert a._figure_px() == (w - 110, h - 55)
+        assert a._layout_px == (w - 110, h - 55)
+        r.tick(t + 2.0)
+        assert r.rebuilds == 1                 # nothing left to do
+    finally:
+        r.restore()
+        quiesce(a)
+
+
+@gui
+def test_a_figure_that_looks_the_same_at_any_size_is_only_repainted(
+        a, monkeypatch):
+    """The empty state at launch is text placed in axes fractions: the
+    first sizing of the figure repaints it and builds nothing."""
+    _load(a)
+    monkeypatch.setattr(a, "results", [])
+    a._redraw_now()
+    assert a._layout_px is None
+    r = _Settled(a, monkeypatch)
+    try:
+        w, h = r.home
+        r.settle_at(w - 120, h - 90)
+        assert a._figure_px() == (w - 120, h - 90)
+        assert r.rebuilds == 0
+    finally:
+        r.restore()
+        monkeypatch.undo()
+        quiesce(a)
+        a._redraw_now()
+
+
 @gui
 def test_the_window_reports_its_own_configure_only(a):
     """The window signal hangs on a bind tag of its own: a plain bind on

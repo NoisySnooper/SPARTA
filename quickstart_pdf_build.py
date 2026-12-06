@@ -55,7 +55,7 @@ MARKS = {
     2: (432, 222),      # beside the Name format button
     3: (432, 368),      # beside Run
     4: (700, 300),      # the plot
-    5: (1860, 368),     # over the Export tab
+    5: (1860, 372),     # over the Export tab
     6: (634, 962),      # over the save button under the plot
 }
 
@@ -104,7 +104,7 @@ def parse(text=None):
     return title, items
 
 
-def app_version(default="v1.5.0"):
+def app_version(default="v1.5.1"):
     """APP_VERSION out of app.py, so the page cannot drift from the build."""
     try:
         with open(os.path.join(ROOT, "app.py"), "r", encoding="utf-8",

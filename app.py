@@ -262,7 +262,7 @@ XVAR_PRESETS = [("Pressure (GPa)", "Pressure", "GPa"),
 JOURNAL_ALIASES = {"square (5 in)": "Square (5 in)",
                    "wide (10 x 4 in)": "Wide (10 x 4 in)"}
 
-APP_VERSION = "v1.5.0"
+APP_VERSION = "v1.5.1"
 APP_CODENAME = "Olivine"
 
 # The one list of data files SPARTA writes, in the order they are
@@ -8672,9 +8672,9 @@ class App:
         self.canvas.get_tk_widget().pack(side="top", fill="both", expand=True)
         # debounce the backend's per-<Configure> full redraw: dragging a
         # sash / hiding a pane fires a storm of Configure events and each
-        # one would repaint the whole figure. The figure is repainted ONCE,
-        # when the drag pauses; the last picture stays on screen meanwhile
-        # and the panes themselves stay instant.
+        # one would repaint the whole figure. The figure is rebuilt for the
+        # new size and painted ONCE, when the drag pauses; the last picture
+        # stays on screen meanwhile and the panes themselves stay instant.
         #
         # "Paused" is a quiet time since the last Configure of the canvas
         # OR of the window. A fixed quiet time is not enough: laying the
@@ -8740,7 +8740,18 @@ class App:
             try:
                 self.canvas.resize(evt)
             except Exception:
-                pass
+                return
+            # The margins from tight_layout, the 3D fit, a pinned "best"
+            # legend spot and the heat map's column count were all worked
+            # out for the size the figure had when it was built. Rebuild
+            # now, before the paint canvas.resize queued comes round, so
+            # that one paint shows the figure a direct rebuild at this size
+            # gives. A figure whose look does not depend on its size (the
+            # empty state at launch, the "waiting for traces" hint) is only
+            # repainted, so the first sizing adds no build to the launch.
+            built = getattr(self, "_layout_px", None)
+            if built is not None and built != self._figure_px():
+                self._resize_rebuild()
 
         def _debounced_resize(evt):
             self._cfg_evt = evt
@@ -17840,7 +17851,7 @@ class App:
         return out
 
     def _draw_spread(self, ax, r, x, ycenter, color, zorder):
-        """The +/- 1 SD band of r's retakes around the drawn curve."""
+        """The ±1 SD band of r's retakes around the drawn curve."""
         ra = r.get("rep_abs")
         if ra is None:
             return None
@@ -19366,7 +19377,7 @@ class App:
     #: answer loc="best" through plotfast.best_legend_offset (False =
     #: matplotlib's own search every time)
     FAST_LEGEND_BEST = True
-    #: resize: the figure is repainted at its new size once no Configure
+    #: resize: the figure is rebuilt at its new size once no Configure
     #: (canvas or window) has come for a quiet time. The quiet time is
     #: RESIZE_STEP_FACTOR x the longest of the last few steps of a window
     #: drag, kept between RESIZE_SETTLE_MS and RESIZE_MAX_MS; a gap of
@@ -20000,6 +20011,16 @@ class App:
             self._redraw_again = False
             self._redraw()
 
+    def _figure_px(self):
+        """The figure's size in pixels, (width, height)."""
+        bb = self.fig.bbox
+        return (int(round(bb.width)), int(round(bb.height)))
+
+    def _resize_rebuild(self):
+        """The one rebuild a settled canvas resize asks for (see
+        _run_resize in _build_center)."""
+        self._redraw_now()
+
     def _schedule_snapshot(self):
         """Coalesce rapid changes (slider drags) into one undo step."""
         if self._restoring:
@@ -20134,6 +20155,9 @@ class App:
         # clf just took the draft artist and the full-quality artists it
         # stood in for; the state that pointed at them goes with them
         self._wf3d_draft_clear()
+        # the size this figure is laid out for; None below for the two
+        # pictures that look the same at any size
+        self._layout_px = self._figure_px()
         unit = self.xunit.get()
         cmap_name = self.cmap.get()
         lw = float(self.lw.get())
@@ -20153,6 +20177,7 @@ class App:
             self.ax = self.fig.add_subplot(111)
             self.ax.set_facecolor(bg)
             self._draw_empty_state()
+            self._layout_px = None
             if self.mode.get() == "thickness":
                 # _draw_thickness never runs on this path, so the one line
                 # the panel has to say about itself was blank (P8)
@@ -20178,6 +20203,7 @@ class App:
                          transform=self.ax.transAxes, ha="center",
                          va="center", ma="center", color=fg, alpha=0.6,
                          fontsize=12)
+            self._layout_px = None
             self.canvas.draw_idle(); return
 
         if self._wf_is3d() \

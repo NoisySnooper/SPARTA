@@ -8,9 +8,12 @@ themes like every other dialog.
 
 Every typed field is checked as the user types. A bad field never raises:
 the result line goes blank, the field is marked invalid and one warning
-line says what is wrong. "Apply to trace..." hands
+line says what is wrong. The Apply button hands
 ``(pressure_GPa, sigma_GPa, provenance_dict)`` to ``on_apply``, the
-callback the program supplies; the dialog has no idea what a trace is.
+callback the program supplies, and carries the label the program gives
+it for what that callback does (SPARTA passes "Add to notes"; without
+one it reads ``APPLY_LABEL``). The dialog itself never changes a trace
+or writes a file.
 
 All the physics lives in ``pressure.py``.
 """
@@ -434,8 +437,9 @@ def open_pressure_calculator(app, on_apply=None, apply_label=None,
     ``on_apply(pressure_GPa, sigma_GPa, provenance_dict)`` is called by
     the Apply button; return False from it to keep the window open.
     Without a callback the Apply button stays disabled. ``apply_label``
-    and ``apply_tip`` replace the button's text ("Apply to trace...") and
-    tooltip, so the button can say what the program's callback does."""
+    and ``apply_tip`` replace the button's text (default ``APPLY_LABEL``,
+    "Apply to trace…") and tooltip, so the button can say what the
+    program's callback does."""
     cur = getattr(app, "_pressure_calc", None)
     if cur is not None:
         try:

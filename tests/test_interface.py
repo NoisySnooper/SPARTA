@@ -277,6 +277,25 @@ def test_the_busy_cue_is_always_given_back(a):
     assert a.status_lbl.cget("text") != "Saving the figure…"
 
 
+@pytest.mark.parametrize("size", ["1600x1000", "1024x640"])
+def test_the_status_line_drops_the_busy_text_afterwards(a, size):
+    """When the cue ends the status line goes back to the normal sentence,
+    wide or narrow: the busy text must not be taken for a line someone
+    else wrote and kept on screen."""
+    a._finish_run(_three(), [], "dest")
+    quiesce(a)
+    with realized(size):
+        a.root.update()
+        with a._busy_cue("Saving the figure…"):
+            pass
+        a.root.update()
+        text = str(a.status_lbl.cget("text"))
+        assert "Saving the figure" not in text
+        assert "Saving the figure" not in a._status_source()
+        assert "shown: 3/3" in text
+    quiesce(a)
+
+
 def test_the_four_blocking_calls_wear_the_cue():
     import inspect
     src = inspect.getsource(app.App)
