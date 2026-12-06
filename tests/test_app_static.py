@@ -57,3 +57,54 @@ def test_export_note_names_the_columns_card():
     assert app.EXPORT_SYNC_NOTE.startswith("The Columns ticks")
     assert "Analysis columns are for this export only" in \
         app.EXPORT_SYNC_NOTE
+
+
+# ------------------------------------------------------------ pad pairs ---
+def test_no_pad_pair_is_nested_inside_another_pair():
+    """PAD_ROW, PAD_GROUP, PAD_TIGHT and their kin are already (above,
+    below) pairs.  Put one inside another tuple, `pady=(PAD_ROW, 0)`, and
+    Tk raises "bad pad value" in the middle of building the window, which
+    then opens half-built.  Every module of the program is scanned; an
+    element of a pair is fine (`pady=(PAD_ROW[0], 0)`)."""
+    import ast
+    import glob
+    import os
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    files = [p for p in glob.glob(os.path.join(here, "*.py"))
+             if not p.endswith("_dev.py")]
+    pairs = set()
+    trees = {}
+    for p in files:
+        with open(p, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), p)
+        trees[p] = tree
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(
+                    node.value, ast.Tuple) and len(node.value.elts) == 2:
+                for t in node.targets:
+                    if isinstance(t, ast.Name) and t.id.startswith("PAD_"):
+                        pairs.add(t.id)
+    assert {"PAD_ROW", "PAD_GROUP", "PAD_TIGHT"} <= pairs, pairs
+
+    def _name(n):
+        if isinstance(n, ast.Name):
+            return n.id
+        if isinstance(n, ast.Attribute):      # fringe_panel.PAD_ROW
+            return n.attr
+        return None
+    bad = []
+    for p, tree in trees.items():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            for kw in node.keywords:
+                if kw.arg not in ("pady", "padx", "ipady", "ipadx"):
+                    continue
+                if not isinstance(kw.value, (ast.Tuple, ast.List)):
+                    continue
+                for el in kw.value.elts:
+                    if _name(el) in pairs:
+                        bad.append("%s:%d %s=(%s, ...)" % (
+                            os.path.basename(p), node.lineno, kw.arg,
+                            _name(el)))
+    assert not bad, bad

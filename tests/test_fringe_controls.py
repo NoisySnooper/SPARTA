@@ -560,3 +560,38 @@ def test_workbench_gestures_stand_down_while_a_toolbar_mode_is_armed(fw):
         assert fw._toolbar_busy() is True
     finally:
         tb.mode = old
+
+
+# ---------------------------------------------------------------------------
+# the y-range and palette windows show their buttons at every text size
+# ---------------------------------------------------------------------------
+@gui
+def test_y_range_and_line_colours_show_every_button_at_every_text_size(
+        a, fw):
+    """Each window is sized from what it asks for, at the default text
+    size and at the largest the program offers: every button lies inside
+    the window and nothing is clipped."""
+    from conftest import (buttons_outside, dead_band, offscreen, quiesce,
+                          realized, settle)
+    old = a._body_size
+    try:
+        with offscreen(a), realized("1600x1000"):
+            for size in (old, 15):
+                if size != a._body_size:
+                    a._ui_size_var.set(size)
+                    a._apply_ui_size()
+                for opener, attr in ((fw._open_yaxis, "_yaxis_win"),
+                                     (fw._open_cmap_chooser, "_cmap_win")):
+                    win = opener()
+                    try:
+                        settle(win)
+                        assert buttons_outside(win) == [], (size, attr)
+                        assert abs(dead_band(win)) <= 2, (size, attr)
+                    finally:
+                        win.destroy()
+                        setattr(fw, attr, None)
+    finally:
+        if a._body_size != old:
+            a._ui_size_var.set(old)
+            a._apply_ui_size()
+        quiesce(a)

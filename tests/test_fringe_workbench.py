@@ -61,6 +61,37 @@ def test_the_sidebar_builds_his_cards(a, fw):
         assert key not in got, key
 
 
+def _pair(v):
+    """A pack or ttk padding value as ints, whatever Tk hands back."""
+    vals = [int(float(x)) for x in str(v).replace("(", " ").replace(
+        ")", " ").replace(",", " ").split()]
+    return vals or [0]
+
+
+def test_card_rows_keep_the_house_row_rhythm(a, fw):
+    """Inside every Fringe card a row follows a row at PAD_ROW (5 px), a
+    group opens at PAD_GROUP (9 or 10 px), and 1 px (PAD_TIGHT) only where
+    the lower row is one unit with the row above it.  Every card's first
+    row stands at the same y.  Read off the pack options, so no window
+    has to be drawn."""
+    firsts = {}
+    for key in fringe_panel.FRINGE_SECTIONS:
+        rec = next(r for r in a._collapsibles if r["key"] == key)
+        body = rec["body"]
+        kids = [w for w in body.pack_slaves()
+                if str(w.pack_info().get("side")) == "top"]
+        assert kids, key
+        pads = [_pair(w.pack_info().get("pady")) for w in kids]
+        pads = [p if len(p) == 2 else p * 2 for p in pads]
+        bp = _pair(body.cget("padding"))
+        top = bp[1] if len(bp) > 1 else bp[0]
+        firsts[key] = top + pads[0][0]
+        gaps = [pads[i][1] + pads[i + 1][0] for i in range(len(pads) - 1)]
+        odd = [g for g in gaps if g not in (1, 5, 9, 10)]
+        assert not odd, (key, gaps)
+    assert len(set(firsts.values())) == 1, firsts
+
+
 def test_low_pass_is_per_channel(fw):
     assert set(fw.lp_on_v) == {"Background", "Sample"}
     assert set(fw.lp_v) == {"Background", "Sample"}

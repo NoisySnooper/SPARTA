@@ -58,6 +58,10 @@ LBL_W2 = 6
 PAD_ROW = (4, 1)
 PAD_GROUP = (8, 2)
 PAD_TIGHT = (0, 1)
+# The first row of a group inside a Fringe card: PAD_GROUP's air above it,
+# PAD_ROW's below, so the row after it keeps the 5 px row pitch.  Derived,
+# and re-derived by _bind_host, so it follows the host's two constants.
+PAD_GROUP_ROW = (PAD_GROUP[0], PAD_ROW[1])
 PAD_X = 6
 PAD_X_TIGHT = 2
 MUTED = None            # app.py's sentinel; rebound below
@@ -83,6 +87,8 @@ def _bind_host(app):
                      "PAD_X", "PAD_X_TIGHT", "MUTED", "Tooltip"):
             if hasattr(mod, name):
                 g[name] = getattr(mod, name)
+    g = globals()
+    g["PAD_GROUP_ROW"] = (g["PAD_GROUP"][0], g["PAD_ROW"][1])
     _HOST_BOUND[0] = True
 
 
@@ -363,8 +369,8 @@ FRINGE_SECTIONS = ("Stack", "Session", "Pressure point", "Detection",
 # Which INFO_CONTENT block(s) each card's [?] shows.  The content keys keep
 # their pre-R7 names so the math text needs no rewrite; the KEYS here are
 # the live section titles, in FRINGE_SECTIONS order, because _build_cards
-# looks each one up in the app's collapsible register and _add_info_btn
-# quietly does nothing for a title that is not there.
+# looks each one up in the app's collapsible register and
+# _merge_help_glyph quietly does nothing for a title that is not there.
 #
 # "Detection" is a card again (R14): R10 had folded its gates into a
 # Panels > Detection... pop-out and parked the math text on FFT removal.
@@ -634,8 +640,9 @@ WB_INFO = [
 # unavailable; the other tags are the guide renderer's own.  Headline
 # formula first, prose after -- each box should be scannable.
 # ---------------------------------------------------------------------------
-INFO_TIP = ("This opens what the card computes: the formulas, the "
-            "clamps and the citations, in a small window of its own.")
+INFO_TIP = ("How this section works: the math behind it, with a link to "
+            "its Guide entry.")
+INFO_TIP_NO_GUIDE = "How this section works: the math behind it."
 
 INFO_CONTENT = {
     "Stack": [
@@ -1431,7 +1438,6 @@ class FringeWorkbench(object):
         # ---- theme responsiveness + the [?] boxes ----------------------
         self._info = None             # the singleton [?] window
         self._info_topic = None       # which card it is showing
-        self._info_btns = []          # [(label, title)] for theme re-stamps
         self._icon_cache = {}         # (name, colour) -> PhotoImage
         self._theme_seen = None       # last painted theme signature
         self._hook_tint_var()
@@ -1541,8 +1547,9 @@ class FringeWorkbench(object):
         self._res_refresh()
         # the [?] window's mathtext images carry the OLD ink; rebuild
         self._refresh_info()
-        # drawn [?] glyphs are regenerated per theme, like the app's icons
-        self._restamp_info_btns()
+        # the drawn Fit peaks glyphs are regenerated per theme, like the
+        # app's icons (the "?" glyphs are the app's own and follow its pass)
+        self._restamp_fit_btns()
         # Windows caption colours on the open Toplevels
         for w in (self._popout, self._results, self._info):
             if w is not None:
@@ -1865,6 +1872,23 @@ class FringeWorkbench(object):
                     int(self.app.root.winfo_screenheight() * frac))
         except (AttributeError, tk.TclError):
             return 10 ** 5, 10 ** 5
+
+    def _fit_win(self, win, keep_pos=False, min_h=0):
+        """Size a short workbench dialog to its content (the app's
+        `_fit_dialog`: settled wraps, 90 % screen cap).  `keep_pos`
+        resizes in place, for a window the user may already have moved;
+        a withdrawn window is left for the refit its next raise does."""
+        fit = getattr(self.app, "_fit_dialog", None)
+        if win is None or not callable(fit):
+            return
+        try:
+            if not win.winfo_exists():
+                return
+            if keep_pos and not win.winfo_ismapped():
+                return
+        except tk.TclError:
+            return
+        fit(win, min_h=min_h, keep_pos=keep_pos)
 
     def _dlg_size(self, w_em, h_em):
         """A window size in em, capped at a share of the screen.
@@ -2247,9 +2271,7 @@ class FringeWorkbench(object):
         self._card_panels()
         self._seal_slots()
         self._tighten_sections()
-        for title in FRINGE_SECTIONS:
-            if title in INFO_FOR:
-                self._add_info_btn(title)
+        self._merge_help_glyphs()
 
     def _claim_section_slot(self):
         """Give the Detection card its slot in the app's section order.
@@ -2404,87 +2426,52 @@ class FringeWorkbench(object):
         self._df_rule = rule
 
     # ---- the [?] boxes ----------------------------------------------------
-    def _add_info_btn(self, title):
-        """A small [?] at the right end of a card's title row.
+    def _merge_help_glyphs(self):
+        """One "?" per Fringe section header, wherever its help lives."""
+        for title in FRINGE_SECTIONS:
+            self._merge_help_glyph(title)
 
-        The affordance for the curious: the card's tooltips say what each
-        control does, the [?] window says what the math underneath does.
-        Follows the guide pane's own x-close pattern - a bound label on the
-        header row - with keyboard access on top.  The glyph is drawn (rule
-        31) and re-stamped per theme by _restamp_info_btns.
+    def _merge_help_glyph(self, title):
+        """The section's single "?": the app's own glyph, in the app's slot.
+
+        `App._group` gives a section in `SECTION_HELP` a glyph that opens
+        the Guide.  A section with a math window (INFO_FOR) points that
+        same glyph at the window, whose foot carries the Guide link, so a
+        header never holds two.  A math section the Guide has no entry
+        for gets the glyph here, packed exactly as `_group` packs it, so
+        every "?" on the tab stands at one x and the app's theme pass
+        re-stamps all of them.
         """
-        rec = next((r for r in getattr(self.app, "_collapsibles", [])
-                    if r.get("key") == title), None)
-        tl = (rec or {}).get("title_lbl")
-        if tl is None:
-            return
-        try:
-            hdr = tl.master
-        except AttributeError:
-            return
-        a = self.app
-        lbl = a._lbl(hdr, text="?", font=a._F(0, "bold"),
-                     anchor="center", takefocus=1)
-        img = self._help_icon()
-        if img is not None:
-            lbl.configure(image=img, text="")
-            lbl.image = img
-        # the card bodies are inset 12 px; a [?] 4 px off the panel edge
-        # read as though it had been cut in half by the scrollbar
-        lbl.pack(side="right", padx=(PAD_X, PAD_X + 4))
-        lbl.configure(cursor="hand2")
-        for seq in ("<Button-1>", "<Return>", "<Key-space>"):
-            lbl.bind(seq, lambda e, t=title: self._open_info(t))
-        self._tip(lbl, INFO_TIP)
-        self._info_btns.append((lbl, title))
-
-    def _help_icon(self):
-        """The [?] glyph: a Bauhaus square holding a drawn question mark,
-        in the theme's signal accent (the gear's slot).  Drawn with PIL at
-        2x and downsampled, exactly as _make_icons draws the app set; a
-        machine without PIL keeps the typed fallback."""
-        try:
-            from PIL import Image, ImageDraw, ImageTk
-        except Exception:
+        if title not in INFO_FOR:
             return None
-        col = self.app._brand()["ac2"]
-        if self._hc():
-            col = self._pal()[1]
-        key = ("help", col)
-        if key in self._icon_cache:
-            return self._icon_cache[key]
-        im = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        W = 3
-        d.rectangle([3, 3, 29, 29], outline=col, width=W)
-        # the question mark: hook, stem, dot
-        d.arc([10, 7, 22, 17], start=180, end=90, fill=col, width=W)
-        d.line([16, 17, 16, 20], fill=col, width=W)
-        d.ellipse([14, 23, 18, 26], fill=col)
-        img = ImageTk.PhotoImage(im.resize((16, 16), Image.LANCZOS))
-        if len(self._icon_cache) > 8:
-            self._icon_cache.clear()
-        self._icon_cache[key] = img
-        return img
+        a = self.app
+        rec = next((r for r in getattr(a, "_collapsibles", [])
+                    if r.get("key") == title), None)
+        if rec is None:
+            return None
+        has_guide = title in (getattr(a, "SECTION_HELP", None) or {})
+        tip = INFO_TIP if has_guide else INFO_TIP_NO_GUIDE
+        cmd = (lambda t=title: self._open_info(t))
+        hb = rec.get("help_btn")
+        if hb is not None and callable(getattr(a, "_retarget_help_glyph",
+                                               None)):
+            a._retarget_help_glyph(hb, cmd, tip)
+            return hb
+        make = getattr(a, "_help_glyph_btn", None)
+        tl = rec.get("title_lbl")
+        if not callable(make) or tl is None:
+            return None
+        try:
+            hb = make(tl.master, cmd, tip)
+            hb.pack(side="right", padx=(PAD_X, 4))
+        except tk.TclError:
+            return None
+        rec["help_btn"] = hb
+        return hb
 
-    def _restamp_info_btns(self):
-        """Regenerate the [?] glyphs in the new theme's accent (rule 32:
-        icons are regenerated per theme, not recoloured)."""
-        alive = []
-        for lbl, title in self._info_btns:
-            try:
-                if not lbl.winfo_exists():
-                    continue
-                img = self._help_icon()
-                if img is not None:
-                    lbl.configure(image=img, text="")
-                    lbl.image = img
-                else:
-                    lbl.configure(foreground=self.app._brand()["ac2"])
-                alive.append((lbl, title))
-            except tk.TclError:
-                continue
-        self._info_btns = alive
+    def _restamp_fit_btns(self):
+        """Regenerate the Fit peaks glyphs in the new theme's accent (rule
+        32: icons are regenerated per theme, not recoloured)."""
         for btn, mode in list(getattr(self, "_fit_btns", [])):
             try:
                 if not btn.winfo_exists():
@@ -2558,8 +2545,20 @@ class FringeWorkbench(object):
         except tk.TclError:
             return
         a = self.app
+        # the bar claims its strip first (rule 14), so the scrolling text
+        # is what a short window squeezes, never the buttons
+        bar = ttk.Frame(win, padding=(10, 8))
+        bar.pack(side="bottom", fill="x")
+        if topic in (getattr(a, "SECTION_HELP", None) or {}):
+            gb = ttk.Button(bar, text="Open in Guide",
+                            command=lambda t=topic: a._open_section_help(t))
+            gb.pack(side="left")
+            self._tip(gb, "Open the Guide box at the %s entry, at the "
+                          "bottom of the left panel." % topic)
+        ttk.Button(bar, text="Close",
+                   command=self._close_info).pack(side="right")
         card = a._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        card.pack(fill="both", expand=True, padx=10, pady=(8, 0))
         card.set_title(a._lf_header(card, topic, icon="book"))
         rows = []
         for _key in INFO_FOR.get(topic, ()):
@@ -2573,6 +2572,10 @@ class FringeWorkbench(object):
         rows = [self._info_live(r[1]) if r[0] == "live" else r for r in rows]
         rows = [r for r in rows if r is not None]
         self._info_body(card.body, rows)
+        try:
+            a._iconize_buttons(win)
+        except (AttributeError, tk.TclError):
+            pass
 
     def _info_live(self, name):
         """One computed Info row, or None when it cannot be computed.
@@ -2695,6 +2698,27 @@ class FringeWorkbench(object):
         f.pack(fill="x", pady=(PAD_ROW if pady is None else pady))
         return f
 
+    def _card_subhead(self, parent, title, first=False):
+        """The app's sub-heading, set in the card's row rhythm.
+
+        The rule takes the group gap (the first-row gap when it opens the
+        card, so every card's first child stands at one y), the heading
+        sits 1 px under its rule as one unit with it, and the row under
+        the heading keeps the 5 px row pitch.
+        """
+        lab = self.app._subhead(parent, title)
+        try:
+            sibs = parent.pack_slaves()
+            i = sibs.index(lab)
+            sep = sibs[i - 1] if i > 0 else None
+            if sep is not None and sep.winfo_class() == "TSeparator":
+                top = (PAD_ROW if first else PAD_GROUP)[0]
+                sep.pack_configure(pady=(top, PAD_TIGHT[1]))
+            lab.pack_configure(pady=PAD_TIGHT)
+        except (tk.TclError, ValueError):
+            pass
+        return lab
+
     def _wrap_to_card(self, lab, slack=10):
         """Wrap a running-text label at the card's width, not a guess.
 
@@ -2814,7 +2838,7 @@ class FringeWorkbench(object):
                       "this pressure point off the results series. The "
                       "continuity file keeps it until the next save.")
 
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         a._lbl(r, text="Anvil", width=STACK_LBL_W).pack(side="left")
         dcb = a._mapped_combo(r, self.diamond_v, DIAMOND_LABELS, width=18)
         dcb.pack(side="left", fill="x", expand=True)
@@ -2824,7 +2848,7 @@ class FringeWorkbench(object):
                        "Eremets adds the pressure term, fed from each "
                        "spectrum's own pressure.")
 
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         a._lbl(r, text="Medium", width=STACK_LBL_W).pack(side="left")
         mcb = a._mapped_combo(r, self.medium_v, MEDIUM_LABELS, width=18)
         mcb.pack(side="left", fill="x", expand=True)
@@ -2833,7 +2857,7 @@ class FringeWorkbench(object):
                        "follows pressure through its n(P) model. Other takes "
                        "the index you type on the n medium row.")
 
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         l2 = ttk.Checkbutton(r, text="Layer 2", variable=self.layer2_on_v,
                              command=self._on_layer2)
         l2.pack(side="left")
@@ -2860,7 +2884,7 @@ class FringeWorkbench(object):
                 (self.name_l2_v, "Layer 2 name",
                  "What the second layer is called. Blank takes the Layer 2 "
                  "dropdown's own name.", "_l2_name_e")):
-            r = self._row(b, PAD_TIGHT)
+            r = self._row(b, PAD_ROW)
             a._lbl(r, text=txt, width=STACK_LBL_W).pack(side="left")
             e = ttk.Entry(r, textvariable=var, width=14)
             e.pack(side="left", fill="x", expand=True)
@@ -2872,7 +2896,7 @@ class FringeWorkbench(object):
         # His exact row alignment: n_s beside n sample, t_s beside t, the
         # medium total t_m beside d2, and L beside d1.
         self._sol_lbl = {}
-        hdr = self._row(b, PAD_GROUP)
+        hdr = self._row(b, PAD_GROUP_ROW)
         a._lbl(hdr, text="", width=STACK_LBL_W).pack(side="left")
         a._lbl(hdr, text="input", width=10, font=a._F(-1),
                foreground=MUTED).pack(side="left")
@@ -2881,7 +2905,7 @@ class FringeWorkbench(object):
 
         # His P -> n row, directly over the n diamond row (9591-9619): type a
         # pressure, press calc n, and every modelled index is read at it.
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         a._lbl(r, text="P", width=STACK_LBL_W).pack(side="left")
         dp = self._spin(r, self.dp_v, 0.0, 500.0, width=6)
         dp.configure(command=self._calc_n)
@@ -2894,6 +2918,8 @@ class FringeWorkbench(object):
         self._tip(dp, "The pressure the index models are read at. It fills "
                       "in from the loaded spectrum; an empty box takes that "
                       "value back.")
+        # calc n is the P row's own button, set on the next line in the
+        # same gutter: one unit with the row above (PAD_TIGHT)
         r = self._row(b, PAD_TIGHT)
         a._lbl(r, text="", width=STACK_LBL_W).pack(side="left")
         cn = ttk.Button(r, text="calc n", width=8, command=self._calc_n)
@@ -2910,7 +2936,7 @@ class FringeWorkbench(object):
         # His n diamond is a BOX, not a readout (9567): the model writes it
         # on every load and on calc n, and the number standing in it is what
         # the stack model is built from.
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         a._lbl(r, text="n diamond", width=STACK_LBL_W).pack(side="left")
         self._nd_sp = self._spin(r, self.nd_v, 0.0, 100000.0, width=10,
                                  step=IDX_STEP)
@@ -2925,7 +2951,7 @@ class FringeWorkbench(object):
                                "pressure; calc n and Ambient n rewrite it. "
                                "Held fixed in the solve.")
 
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         self._stack_lbls["n_medium"] = a._lbl(r, text="n medium",
                                               width=STACK_LBL_W)
         self._stack_lbls["n_medium"].pack(side="left")
@@ -2948,7 +2974,7 @@ class FringeWorkbench(object):
 
         # His n layer2 row: hidden until Layer 2 is ticked (9578), and the
         # Layer 2 model writes it the way the Anvil model writes n diamond.
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         self._stack_lbls["n_layer2"] = a._lbl(r, text="n layer2",
                                               width=STACK_LBL_W)
         self._stack_lbls["n_layer2"].pack(side="left")
@@ -2963,9 +2989,9 @@ class FringeWorkbench(object):
         self._tip(self._nl2_sp, "Refractive index of the second layer, read "
                                 "from its material on every load. Shown "
                                 "only while Layer 2 is ticked.")
-        self._l2_row(r, dict(fill="x", pady=PAD_TIGHT))
+        self._l2_row(r, dict(fill="x", pady=PAD_ROW))
 
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         self._stack_lbls["n_sample"] = a._lbl(r, text="n sample",
                                               width=STACK_LBL_W)
         self._stack_lbls["n_sample"].pack(side="left")
@@ -2993,7 +3019,7 @@ class FringeWorkbench(object):
                  "on, changing it spreads the difference over d2 and t in "
                  "proportion. The solved value beside it is the whole "
                  "gap L = d1+t+d2.")):
-            r = self._row(b, PAD_TIGHT)
+            r = self._row(b, PAD_ROW)
             self._stack_lbls[key] = a._lbl(r, text=txt, width=STACK_LBL_W)
             self._stack_lbls[key].pack(side="left")
             sp = self._spin(r, var, 0.0, THICK_MAX_UM, width=8)
@@ -3007,7 +3033,7 @@ class FringeWorkbench(object):
                            self._tip_with_hint(t, k))
             self._sol_lbl[skey] = self._sol_cell(r, sym)
 
-        r = self._row(b, PAD_GROUP)
+        r = self._row(b, PAD_GROUP_ROW)
         a._lbl(r, text="Total (um)", width=STACK_LBL_W).pack(side="left")
         self._total_sp = ttk.Spinbox(r, textvariable=self.total_v,
                                      from_=0.0, to=THICK_MAX_UM, width=8,
@@ -3029,7 +3055,8 @@ class FringeWorkbench(object):
         # The label gutter, the Total spinbox, Lock In and fine steps came
         # to 103 px more than the Fringe column is wide, and pack clips
         # what it cannot fit: "fine steps" showed as "fi" (R14 round 3).
-        # It goes on the next line, indented to the same gutter.
+        # It goes on the next line, indented to the same gutter, and
+        # stays one unit with the Total row (PAD_TIGHT).
         r = self._row(b, PAD_TIGHT)
         a._lbl(r, text="", width=STACK_LBL_W).pack(side="left")
         fs = ttk.Checkbutton(r, text="fine steps (\u00f7 10)",
@@ -3038,7 +3065,7 @@ class FringeWorkbench(object):
         self._tip(fs, "Step every spinbox at a tenth of the usual pace. It "
                       "covers thicknesses, Total and both low-pass cutoffs.")
 
-        r = self._row(b, PAD_GROUP)
+        r = self._row(b, PAD_GROUP_ROW)
         a._lbl(r, text="Fit peaks:").pack(side="left")
         for mode, name, tip in (
                 ("distinct", "Distinct",
@@ -3066,7 +3093,7 @@ class FringeWorkbench(object):
         # 396 px on a 364 px column at text size 10 and Results plot was
         # cut by 35.  The two actions take their own row; they are not
         # "fit peaks" anyway.
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         rp = a._brand_button(r, "Plot point", self._record_point)
         rp.pack(side="left", fill="x", expand=True)
         self._plot_btn = rp
@@ -3651,7 +3678,7 @@ class FringeWorkbench(object):
                       "as the working series and the Pressure point "
                       "dropdown fills with its siblings.")
 
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         nx = ttk.Button(r, text="\u25b6", width=2,
                         command=lambda: self._step_series(1))
         nx.pack(side="right")
@@ -3672,10 +3699,11 @@ class FringeWorkbench(object):
 
         self._series_lbl = a._lbl(b, text="Series: \u2013",
                                   foreground=MUTED)
-        self._series_lbl.pack(fill="x", pady=PAD_BTNROW)
+        # the navigator's readout: one unit with the row above it
+        self._series_lbl.pack(fill="x", pady=PAD_TIGHT)
         self._wrap_to_card(self._series_lbl)
 
-        r = self._row(b, PAD_GROUP)
+        r = self._row(b, PAD_GROUP_ROW)
         sv = ttk.Button(r, text="Save session", width=13,
                         command=self.save_series)
         sv.pack(side="left", fill="x", expand=True)
@@ -3687,7 +3715,7 @@ class FringeWorkbench(object):
                       "where the last save put it, then beside the input "
                       "data. A file the original program's batch mode left "
                       "with the spectra is found there.")
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         lf = ttk.Button(r, text="Load session file...",
                         command=self.load_session_file)
         lf.pack(side="left", fill="x", expand=True)
@@ -4083,12 +4111,12 @@ class FringeWorkbench(object):
         b = self.app._group(self.sidebar_parent, "FFT removal")
         a = self.app
         for chan in CHANNELS:
-            a._subhead(b, chan)
+            self._card_subhead(b, chan, first=(chan == CHANNELS[0]))
             # The switch, the cutoff and Clear notches came to 411 px on a
             # 364 px column at text size 10: pack DROPPED the unit label
             # and squeezed the spinbox by 25 px.  Clear notches takes the
             # next line, full width, so nothing is cut (rule 14).
-            r = self._row(b, PAD_TIGHT)
+            r = self._row(b, PAD_ROW)
             cb = ttk.Checkbutton(r, text="Low-pass cutoff",
                                  variable=self.lp_on_v[chan],
                                  command=lambda c=chan:
@@ -4103,7 +4131,7 @@ class FringeWorkbench(object):
             sp.pack(side="right", padx=(PAD_X, 0))
             # The edge that cutoff rolls off over: its shape and its width.
             # Beside the cutoff, because the three describe one filter.
-            r = self._row(b, PAD_TIGHT)
+            r = self._row(b, PAD_ROW)
             a._lbl(r, text="Edge", width=LBL_W2).pack(side="left")
             ecb = a._mapped_combo(r, self.lp_shape_v[chan], LP_SHAPE_LABELS,
                                   command=lambda c=chan:
@@ -4123,7 +4151,7 @@ class FringeWorkbench(object):
                           "n*t. One width past the cutoff, tanh keeps 12% "
                           "of the signal and the error function 8%. Hard "
                           "reads 0 either way.")
-            r = self._row(b, PAD_BTNROW)
+            r = self._row(b, PAD_ROW)
             clr = ttk.Button(r, text="Clear notches",
                              command=lambda c=chan:
                              self._clear_notches_for(c))
@@ -4138,7 +4166,7 @@ class FringeWorkbench(object):
             self._tip(clr, "Take every notch off this channel, keeping the "
                            "fundamental in the list but unticked, ready to "
                            "re-enable. The saved notches file stays as it is.")
-        r = self._row(b, PAD_GROUP)
+        r = self._row(b, PAD_GROUP_ROW)
         ec = ttk.Button(r, text="Export cleaned spectrum",
                         command=self._export_cleaned)
         ec.pack(side="left", fill="x", expand=True)
@@ -4152,7 +4180,7 @@ class FringeWorkbench(object):
         self._tip(nl, "Open the notch list: every centre, its own "
                       "half-width, the fundamental flag. Click peaks on "
                       "the chart to add or remove them.")
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         wn = ttk.Button(r, text="Write notches file for batch",
                         command=self.export_notch_overrides)
         wn.pack(side="left", fill="x", expand=True)
@@ -4381,7 +4409,7 @@ class FringeWorkbench(object):
         self._tip(hb, "Reopen a previous Compute fits run, with its inputs "
                       "and notch settings. The list names each by the fitted "
                       "n.")
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         self._tiers_btn = ttk.Button(r, text="Show tiered", width=13,
                                      command=self._toggle_tiers)
         self._tiers_btn.pack(side="left", fill="x", expand=True)
@@ -4399,7 +4427,7 @@ class FringeWorkbench(object):
         self._tip(self._clean_btn,
                   "Hide or show the red FFT filtered curve on the right "
                   "panels. Off leaves raw and the tiers.")
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         bf = ttk.Checkbutton(r, text="Band \u0394 resolution floor",
                              variable=self.bandfloor_v,
                              command=self._invalidate)
@@ -4571,6 +4599,7 @@ class FringeWorkbench(object):
         win = self._raise_existing("_hist_win")
         if win is not None:
             self._fill_history()
+            self._fit_win(win, keep_pos=True, min_h=self.app._em() * 14)
             return win
         a = self.app
         win = tk.Toplevel(a.root)
@@ -4580,8 +4609,8 @@ class FringeWorkbench(object):
         a._apply_titlebar(win)
         self._closes_by_withdraw(win)
         self._hist_win = win
-        card = a._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        card = a._card(win, grow="x")
+        card.pack(fill="x", padx=10, pady=8)
         card.set_title(a._lf_header(card, "Fit history"))
         a._lbl(card.body,
                text="Previous Compute fits runs, newest first, named by "
@@ -4591,8 +4620,9 @@ class FringeWorkbench(object):
                wraplength=a._em() * 40, justify="left",
                foreground=MUTED).pack(anchor="w", pady=PAD_ROW)
         self._hist_rows = ttk.Frame(card.body)
-        self._hist_rows.pack(fill="both", expand=True)
+        self._hist_rows.pack(fill="x")
         self._fill_history()
+        self._fit_win(win, min_h=a._em() * 14)
         return win
 
     def _fill_history(self):
@@ -4611,6 +4641,7 @@ class FringeWorkbench(object):
         if not self._fit_history:
             a._lbl(f, text="(no fits computed yet)",
                    foreground=MUTED).pack(anchor="w")
+            self._fit_win(self._hist_win, keep_pos=True, min_h=a._em() * 14)
             return
         for snap in list(self._fit_history):
             r = ttk.Frame(f)
@@ -4629,6 +4660,7 @@ class FringeWorkbench(object):
                        command=lambda s=snap:
                        self._hist_forget(s)).pack(side="left",
                                                   padx=(4, 0))
+        self._fit_win(self._hist_win, keep_pos=True, min_h=a._em() * 14)
 
     def _hist_forget(self, snap):
         self._fit_history[:] = [s for s in self._fit_history
@@ -4693,7 +4725,7 @@ class FringeWorkbench(object):
             btn.pack(side="left", fill="x", expand=True,
                      padx=(0 if txt == "Notch list" else PAD_X, 0))
             self._tip(btn, tip)
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         for txt, cmd, tip in (
                 ("Results", self.results_view,
                  "The recorded series against pressure. It is the same "
@@ -4709,7 +4741,7 @@ class FringeWorkbench(object):
             btn.pack(side="left", fill="x", expand=True,
                      padx=(0 if txt == "Results" else PAD_X, 0))
             self._tip(btn, tip)
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         for txt, cmd, tip in (
                 ("Y-axis range", self._open_yaxis,
                  "Set the fringe-amplitude range the two FFT panels share. "
@@ -4721,14 +4753,14 @@ class FringeWorkbench(object):
             btn.pack(side="left", fill="x", expand=True,
                      padx=(0 if txt == "Y-axis range" else PAD_X, 0))
             self._tip(btn, tip)
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         mi = ttk.Button(r, text="Refractive index models",
                         command=self._open_models)
         mi.pack(side="left", fill="x", expand=True)
         self._tip(mi, "What each index model is, the equations it uses, its "
                       "constants and where they were published. One tab per "
                       "material.")
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         mv = ttk.Checkbutton(r, text="Error bars (multiscale variance)",
                              variable=self.msv_v, command=self._on_msv)
         mv.pack(side="left")
@@ -4741,14 +4773,16 @@ class FringeWorkbench(object):
                                   foreground=MUTED,
                                   wraplength=self.app._em() * 32,
                                   justify="left")
-        self._slot(self._status_lbl, fill="x", pady=PAD_ROW)
+        # the status block opens a group of its own under the controls;
+        # the solve line is its second line (PAD_TIGHT)
+        self._slot(self._status_lbl, fill="x", pady=PAD_GROUP_ROW)
         self._wrap_to_card(self._status_lbl)
         self._solve_lbl = a._lbl(b, text="",
                                  wraplength=self.app._em() * 32,
                                  justify="left")
         self._slot(self._solve_lbl, fill="x", pady=PAD_TIGHT)
         self._wrap_to_card(self._solve_lbl)
-        r = self._row(b, PAD_GROUP)
+        r = self._row(b, PAD_GROUP_ROW)
         a._lbl(r, text="CSV folder:", width=LBL_W).pack(side="left")
         self.csv_dir_v = tk.StringVar(value="\u2013")
         e = ttk.Entry(r, textvariable=self.csv_dir_v, state="readonly")
@@ -4790,6 +4824,7 @@ class FringeWorkbench(object):
             # trace behind: re-read them before it comes back up
             self._notch_sig = None
             self._refresh_notch_rows()
+            self._fit_win(win, keep_pos=True)
             return win
         a = self.app
         win = tk.Toplevel(a.root)
@@ -4799,8 +4834,8 @@ class FringeWorkbench(object):
         a._apply_titlebar(win)
         self._closes_by_withdraw(win)
         self._notch_win = win
-        card = a._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        card = a._card(win, grow="x")
+        card.pack(fill="x", padx=10, pady=8)
         card.set_title(a._lf_header(card, "Notch list"))
         b = card.body
         a._lbl(b, text="Click a peak on the chart to add a notch; click "
@@ -4835,10 +4870,18 @@ class FringeWorkbench(object):
                              command=self._on_notch_fine)
         nf.pack(side="left")
         self._tip(nf, "Step the width boxes in this window at 0.1 micron.")
-        self._notch_rows = ttk.Frame(b)
-        self._notch_rows.pack(fill="both", expand=True)
+        # the rows scroll once they outgrow the screen cap
+        host_fn = getattr(a, "_scroll_host", None)
+        if callable(host_fn):
+            host, self._notch_rows = host_fn(b)
+            host.pack(fill="x")
+        else:
+            host = self._notch_rows = ttk.Frame(b)
+            host.pack(fill="x")
+        self._notch_host = host
         self._notch_sig = None
         self._refresh_notch_rows()
+        self._fit_win(win)
         return win
 
     def _refresh_notch_rows(self):
@@ -4882,6 +4925,16 @@ class FringeWorkbench(object):
             self._fill_notch_rows(f)
         finally:
             self._rebuilding = False
+        host = getattr(self, "_notch_host", None)
+        try:
+            if host is not None and host.winfo_exists():
+                sync = getattr(host, "_sparta_sync", None)
+                if callable(sync):
+                    f.update_idletasks()
+                    sync()
+        except tk.TclError:
+            pass
+        self._fit_win(self._notch_win, keep_pos=True)
 
     def _on_notch_fine(self):
         """The notch window's own fine-step switch: rebuild the rows so every
@@ -4988,18 +5041,18 @@ class FringeWorkbench(object):
         """
         win = self._raise_existing("_yaxis_win")
         if win is not None:
+            self._fit_win(win, keep_pos=True)
             return win
         a = self.app
         win = tk.Toplevel(a.root)
         win.title("FFT Y-axis range")
         win.transient(a.root)
-        win.resizable(False, False)
         a._center_on_root(win, *self._dlg_size(44, 20))
         a._apply_titlebar(win)
         self._closes_by_withdraw(win)
         self._yaxis_win = win
-        card = a._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        card = a._card(win, grow="x")
+        card.pack(fill="x", padx=10, pady=8)
         card.set_title(a._lf_header(card, "FFT Y-axis range"))
         b = card.body
         a._lbl(b, text="The fringe-amplitude V range the Background and "
@@ -5008,14 +5061,14 @@ class FringeWorkbench(object):
                wraplength=a._em() * 38, justify="left",
                foreground=MUTED).pack(anchor="w", pady=PAD_ROW)
         for var, txt in ((self.yhi_v, "Upper"), (self.ylo_v, "Lower")):
-            r = self._row(b, PAD_TIGHT)
+            r = self._row(b, PAD_ROW)
             a._lbl(r, text=txt, width=LBL_W).pack(side="left")
             e = ttk.Entry(r, textvariable=var, width=12)
             e.pack(side="left")
             e.bind("<Return>", lambda ev: self._request_redraw(now=True))
             self._tip(e, "A number pins this bound. An empty box leaves it "
                          "automatic.")
-        r = self._row(b, PAD_GROUP)
+        r = self._row(b, PAD_GROUP_ROW)
         rs = ttk.Button(r, text="Back to auto", command=self._reset_yaxis)
         rs.pack(side="left")
         self._tip(rs, "Empty both boxes.")
@@ -5024,6 +5077,7 @@ class FringeWorkbench(object):
         ap.pack(side="right")
         self._tip(ap, "Redraw the two FFT panels at this range.")
         a._iconize_buttons(win)
+        self._fit_win(win)
         return win
 
     def _reset_yaxis(self):
@@ -5041,18 +5095,18 @@ class FringeWorkbench(object):
         """
         win = self._raise_existing("_cmap_win")
         if win is not None:
+            self._fit_win(win, keep_pos=True)
             return win
         a = self.app
         win = tk.Toplevel(a.root)
         win.title("Line colours")
         win.transient(a.root)
-        win.resizable(False, False)
         a._center_on_root(win, *self._dlg_size(46, 20))
         a._apply_titlebar(win)
         self._closes_by_withdraw(win)
         self._cmap_win = win
-        card = a._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        card = a._card(win, grow="x")
+        card.pack(fill="x", padx=10, pady=8)
         card.set_title(a._lf_header(card, "Line colours"))
         b = card.body
         a._lbl(b, text="The palette the model stems take their colours from. "
@@ -5060,7 +5114,7 @@ class FringeWorkbench(object):
                        "every kind of colour vision.",
                wraplength=a._em() * 40, justify="left",
                foreground=MUTED).pack(anchor="w", pady=PAD_ROW)
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         a._lbl(r, text="Colorway", width=LBL_W).pack(side="left")
         names = ["okabeito"] + [n for n in colormaps.available()
                                 if colormaps.is_categorical(n)
@@ -5070,13 +5124,14 @@ class FringeWorkbench(object):
         cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self._on_cmap())
         self._tip(cb, "Which qualitative palette the stems use.")
-        r = self._row(b, PAD_TIGHT)
+        r = self._row(b, PAD_ROW)
         sf = ttk.Checkbutton(r, text="skip faint", variable=self.skipfaint_v,
                              command=self._on_cmap)
         sf.pack(side="left")
         self._tip(sf, "Leave out the palette's palest colours. A filter that "
                       "empties a palette is ignored.")
         a._iconize_buttons(win)
+        self._fit_win(win)
         return win
 
     def _on_cmap(self):
@@ -5088,6 +5143,7 @@ class FringeWorkbench(object):
         win = self._raise_existing("_lines_win")
         if win is not None:
             self._fill_pred_lines()
+            self._fit_win(win, keep_pos=True)
             return win
         a = self.app
         win = tk.Toplevel(a.root)
@@ -5097,8 +5153,8 @@ class FringeWorkbench(object):
         a._apply_titlebar(win)
         self._closes_by_withdraw(win)
         self._lines_win = win
-        card = a._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        card = a._card(win, grow="x")
+        card.pack(fill="x", padx=10, pady=8)
         card.set_title(a._lf_header(card, "Predicted lines"))
         a._lbl(card.body, text="Forward-model lines (selectable / "
                                "copyable):",
@@ -5109,9 +5165,10 @@ class FringeWorkbench(object):
                       background=pal[0], foreground=pal[1],
                       insertbackground=pal[1],
                       font=self.app._F(0, mono=True))
-        txt.pack(fill="both", expand=True)
+        txt.pack(fill="x")
         self._lines_txt = txt
         self._fill_pred_lines()
+        self._fit_win(win)
         return win
 
     def _fill_pred_lines(self):
@@ -5151,8 +5208,11 @@ class FringeWorkbench(object):
             txt.delete("1.0", "end")
             txt.insert("1.0", "\n".join(rows))
             txt.configure(state="disabled")
+            # as tall as its lines, within 4 to 24; past 24 the box scrolls
+            txt.configure(height=max(4, min(24, len(rows))))
         except tk.TclError:
             pass
+        self._fit_win(self._lines_win, keep_pos=True)
 
     def _open_wb_info(self):
         win = self._raise_existing("_wbinfo_win")
@@ -5316,12 +5376,12 @@ class FringeWorkbench(object):
         a = self.app
         self._detect_body = b
 
-        def gate(label, pady=PAD_TIGHT):
+        def gate(label, pady=PAD_ROW):
             r = self._row(b, pady)
             a._lbl(r, text=label, width=LBL_W + 3).pack(side="left")
             return r
 
-        r = gate("Window (nm)", PAD_ROW)
+        r = gate("Window (nm)")
         e1 = ttk.Entry(r, textvariable=self.wlmin_v, width=7)
         e1.pack(side="left", fill="x", expand=True)
         a._lbl(r, text="to", width=3, anchor="center").pack(
@@ -5331,6 +5391,7 @@ class FringeWorkbench(object):
         for e in (e1, e2):
             self._tip(e, "Wavelength range the FFT and the fits run in.")
 
+        # scopes the Window row above it, so it sits as one unit with it
         r = self._row(b, PAD_TIGHT)
         ov = ttk.Checkbutton(r, text="This dataset only",
                              variable=self.wlover_v,
@@ -5339,7 +5400,7 @@ class FringeWorkbench(object):
         self._tip(ov, "Store the window above for the current input folder "
                       "alone, so each dataset keeps its own range.")
 
-        r = gate("n*t band (um)", PAD_ROW)
+        r = gate("n*t band (um)")
         e3 = ttk.Entry(r, textvariable=self.ntmin_v, width=7)
         e3.pack(side="left", fill="x", expand=True)
         a._lbl(r, text="to", width=3, anchor="center").pack(
@@ -5367,7 +5428,7 @@ class FringeWorkbench(object):
         a._lbl(r, text="", width=3).pack(side="left", padx=PAD_X_TIGHT)
         ttk.Frame(r).pack(side="left", fill="x", expand=True)
 
-        r = self._row(b, PAD_BTNROW)
+        r = self._row(b, PAD_ROW)
         sup = ttk.Checkbutton(r, text="Suppress fringe report",
                               variable=self.suppress_v)
         sup.pack(side="left")
@@ -5377,10 +5438,12 @@ class FringeWorkbench(object):
                        "in um and the detection p-value. Tick this to keep "
                        "it quiet.")
 
-        a._subhead(b, "Report")
+        self._card_subhead(b, "Report")
         self._rep = {}
+        # the three readouts are the lines of one status block: the row
+        # pitch under the heading, then PAD_TIGHT between them
         for key, txt2 in (("nt", "n*t"), ("p", "p"), ("corr", "from")):
-            r = self._row(b, PAD_TIGHT)
+            r = self._row(b, PAD_TIGHT if self._rep else PAD_ROW)
             a._lbl(r, text=txt2, width=LBL_W2).pack(side="left")
             lab = a._lbl(r, text="–", font=a._F(0, mono=True))
             lab.pack(side="left", fill="x", expand=True)
@@ -11877,7 +11940,9 @@ class FringeWorkbench(object):
         self._res_count.pack(side="left")
 
         self._build_results_guide(win)
-        main = ttk.Frame(win, padding=(12, 10))
+        # the dialog house rule: 8 px at the top, and nothing under the
+        # last row, so the bar's own 8 px is the one gap above its buttons
+        main = ttk.Frame(win, padding=(12, 8, 12, 0))
         main.pack(side="left", fill="both", expand=True)
 
         recr = ttk.Frame(main)
@@ -12697,7 +12762,8 @@ class FringeWorkbench(object):
     def _build_results_guide(self, win):
         """The results window's helper card, same shape as the pop-out's."""
         card = self.app._card(win, grow="both", width=self.app._em() * 38)
-        card.pack(side="right", fill="both", expand=True, padx=(0, 10), pady=8)
+        card.pack(side="right", fill="both", expand=True, padx=(0, 10),
+                  pady=(8, 0))
         card.set_title(self.app._lf_header(card, "Guide", icon="book"))
         self._guide_body(card.body, RESULTS_GUIDE, width=38)
         return card

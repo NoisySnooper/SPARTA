@@ -188,3 +188,25 @@ def test_qa_visible_rebuild_and_reset(a):
     finally:
         a._qa_apply_visible(keep)
     assert set(a._qa_visible()) == set(keep)
+
+
+def test_quick_access_customizer_asks_for_exactly_its_height(a):
+    """Measured again once its wrapped lines have settled: the window is
+    as tall as its content asks, with no blank band above the buttons."""
+    from conftest import dead_band, offscreen, realized, settle
+    if getattr(a, "_qa_win", None) is not None:
+        try:
+            a._qa_win.destroy()
+        except tk.TclError:
+            pass
+        a._qa_win = None
+    with offscreen(a), realized("1600x1000"):
+        a._open_qa_customizer()
+        win = a._qa_win
+        try:
+            settle(win)
+            assert abs(dead_band(win)) <= 2, dead_band(win)
+        finally:
+            win.destroy()
+            a._qa_win = None
+    quiesce(a)

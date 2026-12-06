@@ -271,7 +271,9 @@ class PressureCalculator(object):
         # the cards and never clips a button (Export dialog, rule 14)
         bar = ttk.Frame(win, padding=(10, 8))
         bar.pack(side="bottom", fill="x")
-        main = ttk.Frame(win, padding=(12, 10))
+        # 4 px plus the first card's PAD_ROW is the 8 px dialog top; no
+        # bottom padding, so the bar's own 8 px is the one gap above it
+        main = ttk.Frame(win, padding=(12, 4, 12, 0))
         main.pack(side="top", fill="both", expand=True)
 
         # ---- Measurement. Widgets are created in visual order, so Tab

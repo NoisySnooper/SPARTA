@@ -1934,7 +1934,8 @@ class App:
     def _help_glyph_btn(self, parent, command, tip):
         """A [?] glyph that opens deeper reading (the fringe cards'
         idiom): a flat label wearing the drawn help square, keyboard
-        reachable, re-stamped per theme by _apply_brand. Caller packs."""
+        reachable, re-stamped per theme by _apply_brand. Caller packs.
+        `_retarget_help_glyph` points an existing one somewhere else."""
         lbl = self._lbl(parent, text="?", font=self._F(0, "bold"),
                         anchor="center", takefocus=1, cursor="hand2")
         img = getattr(self, "_icons", {}).get("help")
@@ -1942,10 +1943,22 @@ class App:
             lbl.configure(image=img, text="")
         for seq in ("<Button-1>", "<Return>", "<Key-space>"):
             lbl.bind(seq, lambda e: command())
-        Tooltip(lbl, tip)
+        lbl._sparta_tip = Tooltip(lbl, tip)
         if not hasattr(self, "_help_btns"):
             self._help_btns = []
         self._help_btns.append(lbl)
+        return lbl
+
+    def _retarget_help_glyph(self, lbl, command, tip):
+        """Give a `_help_glyph_btn` glyph a new action and tooltip, keeping
+        the widget, its place in the header and its theme re-stamp."""
+        for seq in ("<Button-1>", "<Return>", "<Key-space>"):
+            lbl.bind(seq, lambda e: command())
+        t = getattr(lbl, "_sparta_tip", None)
+        if t is not None:
+            t.text = tip
+        else:
+            lbl._sparta_tip = Tooltip(lbl, tip)
         return lbl
 
     def _show_shortcuts_popup(self):
@@ -7338,9 +7351,12 @@ class App:
                 # Ask for the content's own size, capped, and let the
                 # scrollbar cover the rest. Guarded on change: configuring
                 # the canvas fires <Configure>, which calls this again.
+                # `_sparta_cap_px` lets a dialog that knows its own chrome
+                # hand the region the rest of the screen cap
+                cap = getattr(host, "_sparta_cap_px", None) or int(
+                    self.root.winfo_screenheight() * 0.68)
                 want_h = max(60, min(int(inner.winfo_reqheight()),
-                                     int(self.root.winfo_screenheight()
-                                         * 0.68)))
+                                     int(cap)))
                 want_w = max(120, int(inner.winfo_reqwidth()))
                 if int(cv.cget("height")) != want_h:
                     cv.configure(height=want_h)
@@ -7437,21 +7453,46 @@ class App:
         except tk.TclError:
             pass
 
-    def _fit_dialog(self, win, pad_w=0, pad_h=0, max_frac=0.86):
+    def _fit_dialog(self, win, pad_w=0, pad_h=0, max_frac=0.9, min_h=160,
+                    keep_pos=False, _pass=0):
         """Size a dialog to what it actually asks for, capped at a share of
         the screen. Content shorter than the cap gets a window that ends
         under its own last row; content taller gets the cap, and its
-        scroll host does the rest."""
+        scroll host does the rest.
+
+        A wrapped label re-wraps on the <Configure> the new size sends,
+        and that changes the height it asks for, so the size is measured
+        again once the event loop has delivered it: at most three passes,
+        and a pass that changes nothing ends the chain. `keep_pos` resizes
+        in place (a refit after rows were added) instead of re-centring."""
         try:
+            if not win.winfo_exists():
+                return
             win.update_idletasks()
             w = win.winfo_reqwidth() + int(pad_w)
             h = win.winfo_reqheight() + int(pad_h)
             sw = int(self.root.winfo_screenwidth() * max_frac)
             sh = int(self.root.winfo_screenheight() * max_frac)
-            self._center_on_root(win, max(200, min(w, sw)),
-                                 max(160, min(h, sh)))
+            w = max(200, min(w, sw))
+            h = max(int(min_h), min(h, sh))
+            last = getattr(win, "_sparta_fit", None)
+            if last is not None and abs(last[0] - w) <= 2 \
+                    and abs(last[1] - h) <= 2 \
+                    and abs(win.winfo_height() - h) <= 2:
+                return
+            win._sparta_fit = (w, h)
+            if keep_pos or _pass > 0:
+                win.geometry("%dx%d" % (w, h))
+            else:
+                self._center_on_root(win, w, h)
         except tk.TclError:
-            pass
+            return
+        if _pass < 2:
+            try:
+                win.after(15, lambda: self._fit_dialog(
+                    win, pad_w, pad_h, max_frac, min_h, True, _pass + 1))
+            except tk.TclError:
+                pass
 
     def _make_scroll_page(self, notebook, label):
         """Create a scrollable page in the notebook and return its inner
@@ -7800,6 +7841,7 @@ class App:
         "Stack": ("Fringe analysis", "FRINGE > STACK"),
         "Session": ("Fringe analysis", "FRINGE > SESSION"),
         "Pressure point": ("Fringe analysis", "FRINGE > PRESSURE POINT"),
+        "Detection": ("Fringe analysis", "FRINGE > DETECTION"),
         "FFT removal": ("Fringe analysis", "FRINGE > FFT REMOVAL"),
         "Refractive Index from Intensity": (
             "Fringe analysis", "FRINGE > REFRACTIVE INDEX FROM INTENSITY"),
@@ -8582,9 +8624,12 @@ class App:
                      "drag. It is remembered between launches. The 3D "
                      "box has its own 'Performance mode (faster 3D)'.")
 
-        ttk.Separator(box, orient="horizontal").pack(fill="x", pady=PAD_GROUP)
+        # the dialog house rule's single 8 px band above a bar of buttons,
+        # ink to ink: the switch row above already carries about 5 px of
+        # its own air under the switch, so the rule and the bar add 3
+        ttk.Separator(box, orient="horizontal").pack(fill="x", pady=0)
         br = ttk.Frame(box)
-        br.pack(fill="x", pady=PAD_ROW)
+        br.pack(fill="x", pady=(2, 0))
         tb = ttk.Button(br, text="Tutorial",
                         command=lambda: (self._hide_settings_menu(),
                                          guide_tour.start_tour(self)))
@@ -9573,7 +9618,9 @@ class App:
         win.bind("<Escape>", lambda e: win.destroy())
         bar = ttk.Frame(win, padding=(10, 8))
         bar.pack(side="bottom", fill="x")
-        main = ttk.Frame(win, padding=(12, 10))
+        # the first row's PAD_ROW completes the 8 px top; the bar's own
+        # 8 px is the one gap above the buttons
+        main = ttk.Frame(win, padding=(12, 4, 12, 0))
         main.pack(side="top", fill="both", expand=True)
         lines = self._skip_lines()
         n = len(lines)
@@ -11667,7 +11714,10 @@ class App:
         self.show_smooth = tk.BooleanVar()
         scb = ttk.Checkbutton(sm, text="Show smoothed", variable=self.show_smooth,
                               command=self._redraw)
-        scb.pack(anchor="w", pady=PAD_ROW)
+        # a Checkbutton holds its box about 5 px lower in its row than an
+        # entry or a button holds its ink, so the first row takes PAD_TIGHT
+        # to stand level with the first row of every other section
+        scb.pack(anchor="w", pady=PAD_TIGHT)
         Tooltip(scb, "Overlay the Igor 5-step smoothed curve (2D) or smooth each "
                      "ridge (3D). The raw trace stays visible underneath at the "
                      "opacity below. Edit the filters in 'Smoothing settings...'.")
@@ -13345,7 +13395,7 @@ class App:
         # the reorder card sits under the checklist, inside the same
         # scroll host, so neither card can push the other off the window
         oc = self._card(body)
-        oc.pack(fill="x", padx=10, pady=(6, 8))
+        oc.pack(fill="x", padx=10, pady=(6, 0))
         oc.set_title(self._lf_header(oc, "Section order"))
         self._fill_label(
             oc.body,
@@ -18424,16 +18474,20 @@ class App:
         win.transient(self.root)
         _em = self._em()
         shown = list(self._shown() or self.results or [])
-        _h = min(_em * 40, _em * 8 + 26 * max(1, len(shown)))
-        self._center_on_root(win, _em * 40, _h)
+        self._center_on_root(win, _em * 40, _em * 20)
         self._apply_titlebar(win)
         win.bind("<Escape>", lambda e: win.destroy())
         self._trace_colors_win = win
-        card = self._card(win, grow="both")
-        card.pack(fill="both", expand=True, padx=10, pady=8)
+        # rule 14: the bar claims its strip first, so a long trace list
+        # scrolls inside the card and never pushes the buttons off
+        bar = ttk.Frame(win, padding=(10, 0, 10, 8))
+        bar.pack(side="bottom", fill="x")
+        card = self._card(win, grow="x")
+        card.pack(fill="x", padx=10, pady=8)
         card.set_title(self._lf_header(card, "Trace colors", icon="pencil"))
         body = card.body
-        rows = ttk.Frame(body); rows.pack(fill="both", expand=True)
+        host, rows = self._scroll_host(body)
+        host.pack(fill="both", expand=True)
         swatches = {}
 
         def _hex(rgba):
@@ -18482,7 +18536,6 @@ class App:
             self._lbl(rows, text="Tick a trace in the Data tab, Traces box.",
                       foreground=MUTED, wraplength=_em * 28).pack(
                           anchor="w", pady=PAD_ROW)
-        bar = ttk.Frame(body); bar.pack(fill="x", pady=(PAD_ROW, 0))
         ttk.Button(bar, text="Clear all",
                    command=lambda: (self.trace_colors.set(""),
                                     _paint())).pack(side="left")
@@ -18490,6 +18543,19 @@ class App:
                    command=win.destroy).pack(side="right")
         _paint()
         self._iconize_buttons(win)
+        try:
+            win.update_idletasks()
+            host._sparta_sync()          # the canvas takes the content size
+            # the rows may take whatever the 90 % screen cap leaves after
+            # the title, the card and the bar; past that they scroll
+            cv = host._sparta_canvas
+            chrome = win.winfo_reqheight() - int(str(cv.cget("height")))
+            host._sparta_cap_px = max(
+                120, int(self.root.winfo_screenheight() * 0.9) - chrome)
+            host._sparta_sync()
+        except (tk.TclError, ValueError):
+            pass
+        self._fit_dialog(win)
 
     def _key_anchor(self, loc):
         """(anchor, mpl loc) for an OUTSIDE legend placement, stepped clear
@@ -23459,7 +23525,7 @@ class App:
         # staying a 40-em column while the work side swallowed every extra
         # pixel and turned four entry boxes into a 900 px slab.
         card.pack(side="right", fill="both", expand=True, padx=(0, 10),
-                  pady=8)
+                  pady=(8, 0))
         card.set_title(self._lf_header(card, "Guide", icon="book"))
         wrap = card.body
         txt = self._guide_text_box(wrap, width=40, delta=1)
@@ -23594,7 +23660,7 @@ class App:
         bar = ttk.Frame(win, padding=(10, 8))
         bar.pack(side="bottom", fill="x")
         self._build_formula_guide(win)
-        main = ttk.Frame(win, padding=(12, 10))
+        main = ttk.Frame(win, padding=(12, 8, 12, 0))
         main.pack(side="left", fill="both", expand=True)
         save_btn = None
         # the work splits into the two house cards the Name-format window
@@ -23745,7 +23811,7 @@ class App:
         # the slack lands in the typeset formula, which is the point of the
         # panel, rather than under the problems line.
         _cpvw = self._card(main, grow="both")
-        _cpvw.pack(fill="both", expand=True, pady=(0, PAD_GROUP[0]))
+        _cpvw.pack(fill="both", expand=True)
         _cpvw.set_title(self._lf_header(_cpvw, "Preview", icon="eye"))
         pv = _cpvw.body
         math_lbl = tk.Label(pv, bd=0, highlightthickness=0, bg=uibg,
@@ -24445,7 +24511,7 @@ class App:
         self._apply_titlebar(win)
         win.bind("<Escape>", lambda e: win.destroy())
         ic = getattr(self, "_icons", {})
-        bb = ttk.Frame(win, padding=(12, 4, 12, 10))
+        bb = ttk.Frame(win, padding=(12, 0, 12, 8))
         bb.pack(side="bottom", fill="x")
         ttk.Button(bb, text="Close", command=win.destroy).pack(side="right")
         ghb = ttk.Button(bb, text="GitHub", command=lambda: __import__(
@@ -24459,7 +24525,9 @@ class App:
         wtb.pack(side="right", padx=(0, PAD_X))
         Tooltip(wtb, "Reopen the welcome card: the guided tour, the\n"
                      "bundled demo dataset, and the way into the guide.")
-        hdr = ttk.Frame(win, padding=(12, 10, 12, 4)); hdr.pack(fill="x")
+        # no top padding: the 44 px mark and the wordmark's own leading
+        # already hold the ink about 12 px under the title bar
+        hdr = ttk.Frame(win, padding=(12, 0, 12, 4)); hdr.pack(fill="x")
         if ic.get("mark_lg") is not None:
             # tk.Label defaults to SystemButtonFace (rule 3): unset, the
             # near-white anvils of every dark theme stood in a bright box
@@ -24480,7 +24548,7 @@ class App:
         self._lbl(hcol, text=BRAND["expansion"],
                   font=self._F(1), foreground=MUTED).pack(anchor="w")
         strip = tk.Canvas(win, height=4, highlightthickness=0, bd=0)
-        strip.pack(fill="x", padx=12, pady=(2, 6))
+        strip.pack(fill="x", padx=12, pady=(2, 10))
 
         def _paint_strip(_e=None):
             strip.delete("all")
@@ -24495,7 +24563,9 @@ class App:
         _pal = self._theme_palette()
         _tw = ttk.Frame(win); _tw.pack(fill="both", expand=True)
         _asb = ttk.Scrollbar(_tw)
-        txt = tk.Text(_tw, wrap="word", font=self._F(1), padx=12, pady=8,
+        # pady 4: with the line's own descent that is the one 8 px band
+        # above the button bar (the strip's 10 px keeps the top as it was)
+        txt = tk.Text(_tw, wrap="word", font=self._F(1), padx=12, pady=4,
                       relief="flat", bd=0, highlightthickness=0, width=52,
                       height=14, background=_pal[0], foreground=_pal[1],
                       insertbackground=_pal[1], yscrollcommand=_asb.set)
@@ -24535,28 +24605,40 @@ class App:
         txt.insert("end", "\nMIT licensed. Source, issues and releases:\n")
         _link("https://github.com/NoisySnooper/SPARTA")
         txt.insert("end", "\n"
-                          "'Welcome & tour\u2026' starts the tour.\n")
+                          "'Welcome & tour\u2026' starts the tour.")
         txt.configure(state="disabled")
         # size the window to the copy rather than to a number tuned at one
-        # text size, then hand the overflow to a scrollbar if the screen
-        # cap bit (nothing may be unreachable)
+        # text size: the box is as tall as its wrapped lines at the width
+        # it is actually given, counted again when that width arrives, and
+        # _fit_dialog's settle passes take the new height up. At the screen
+        # cap the box is squeezed and a scrollbar reaches the rest (nothing
+        # may be unreachable).
+        try:
+            cap_h = int(self.root.winfo_screenheight() * 0.9)
+        except tk.TclError:
+            cap_h = 10 ** 5
+
+        def _fit_lines(_e=None):
+            try:
+                n = max(6, int(txt.count("1.0", "end-1c",
+                                         "displaylines")[0]) + 1)
+                if int(str(txt.cget("height"))) != n:
+                    txt.configure(height=n)
+                capped = win.winfo_height() >= cap_h - 2
+                if capped and not _asb.winfo_ismapped():
+                    _asb.pack(side="right", fill="y", before=txt)
+                elif not capped and _asb.winfo_ismapped():
+                    _asb.pack_forget()
+            except (tk.TclError, TypeError, IndexError, AttributeError,
+                    ValueError):
+                pass
+        txt.bind("<Configure>", _fit_lines, add="+")
         try:
             win.update_idletasks()
-            txt.configure(height=max(6, int(
-                txt.count("1.0", "end", "displaylines")[0]) + 1))
-        except (tk.TclError, TypeError, IndexError, AttributeError):
-            pass
-        self._fit_dialog(win)
-        try:
-            win.update_idletasks()
-            if txt.yview()[1] < 1.0:
-                _asb.pack(side="right", fill="y", before=txt)
-                self._fit_dialog(win)   # the bar just took a column back
-                win.update_idletasks()
-                if txt.yview()[1] >= 1.0:
-                    _asb.pack_forget()   # the wider window cured it
         except tk.TclError:
             pass
+        _fit_lines()
+        self._fit_dialog(win)
 
     def _peak_readout(self):
         if not self.results:
@@ -25481,7 +25563,9 @@ class App:
         # window squeezes the cards and never clips a button
         bar = ttk.Frame(win, padding=(10, 8))
         bar.pack(side="bottom", fill="x")
-        main = ttk.Frame(win, padding=(12, 10))
+        # 4 px here plus the first card's PAD_ROW is the 8 px dialog top;
+        # no bottom padding, so the bar's own 8 px is the one gap above it
+        main = ttk.Frame(win, padding=(12, 4, 12, 0))
         main.pack(side="top", fill="both", expand=True)
 
         cols = self._card(main, grow="x")
@@ -25561,11 +25645,11 @@ class App:
             main, text=(EXPORT_SYNC_NOTE if self.results
                         else EXPORT_NO_DATA_NOTE),
             foreground=(MUTED if self.results else WARN), justify="left")
-        self._export_note.pack(fill="x", anchor="w", pady=PAD_ROW)
+        self._export_note.pack(fill="x", anchor="w", pady=(PAD_ROW[0], 0))
         self._export_status = self._lbl(main, text="", foreground=STATE,
                                         justify="left")
         self._export_status._status_pack = {"fill": "x", "anchor": "w",
-                                            "pady": PAD_TIGHT}
+                                            "pady": (PAD_TIGHT[1], 0)}
 
         # The line ends with the folder's own name, so it must not run off
         # the right edge: it fills its row and re-wraps at whatever width

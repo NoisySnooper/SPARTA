@@ -336,3 +336,40 @@ def test_detection_is_a_card_again_and_panels_reveals_it(a):
     ROOT.update_idletasks()
     assert not rec["collapsed"]
     assert len(ROOT.winfo_children()) == was, "a window opened"
+
+
+# ---------------------------------------------------------------------------
+# the short workbench windows ask for exactly their height
+# ---------------------------------------------------------------------------
+def test_short_workbench_windows_end_under_their_content(a, fw):
+    """Fit history, Predicted lines and Notch list are as tall as their
+    content (no blank band), and refit when their rows change."""
+    from conftest import dead_band, offscreen, realized, settle
+    with offscreen(a), realized("1600x1000"):
+        for opener, attr in ((fw._open_history, "_hist_win"),
+                             (fw._open_pred_lines, "_lines_win"),
+                             (fw._open_notch_list, "_notch_win")):
+            win = opener()
+            try:
+                settle(win)
+                assert abs(dead_band(win)) <= 2, (attr, dead_band(win))
+                if attr == "_hist_win":
+                    h0 = win.winfo_height()
+                    fw._fit_history.insert(0, {"stamp": "12:00:00",
+                                               "fitn": {}})
+                    fw._fill_history()
+                    settle(win)
+                    assert win.winfo_height() > h0, "no refit on a new row"
+                    assert abs(dead_band(win)) <= 2, dead_band(win)
+                if attr == "_lines_win":
+                    n = len(fw._lines_txt.get("1.0", "end-1c").split("\n"))
+                    assert int(str(fw._lines_txt.cget("height"))) == \
+                        max(4, min(24, n))
+            finally:
+                if attr == "_hist_win":
+                    del fw._fit_history[:]
+                win.destroy()
+                setattr(fw, attr, None)
+        fw._hist_rows = None
+        fw._lines_txt = None
+        fw._notch_rows = None

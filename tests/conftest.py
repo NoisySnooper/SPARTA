@@ -447,6 +447,45 @@ def toplevels():
     return [w for w in _root().winfo_children() if isinstance(w, tk.Toplevel)]
 
 
+def settle(win, rounds=12):
+    """Let a dialog's fit finish.  `_fit_dialog` measures again once the
+    event loop has delivered the re-wrap its resize sends (at most three
+    passes, 15 ms apart), so this runs the loop until the size holds.
+    The settle is what the fit tests assert on, hence the short sleeps."""
+    import time
+    last = None
+    for _ in range(rounds):
+        _root().update_idletasks()
+        _root().update()
+        time.sleep(0.02)
+        cur = (win.winfo_width(), win.winfo_height(), win.winfo_reqheight())
+        if cur == last:
+            break
+        last = cur
+    return win
+
+
+def dead_band(win):
+    """Window height minus what it asks for: 0 when the fit is exact."""
+    return win.winfo_height() - win.winfo_reqheight()
+
+
+def buttons_outside(win):
+    """Every button of `win` whose box is not wholly inside the window."""
+    out = []
+    wy0 = win.winfo_rooty()
+    wy1 = wy0 + win.winfo_height()
+    for w in walk(win):
+        if w.winfo_class() not in ("TButton", "Button") \
+                or not w.winfo_ismapped():
+            continue
+        y0 = w.winfo_rooty()
+        if y0 < wy0 or y0 + w.winfo_height() > wy1:
+            out.append((str(w.cget("text")), y0 - wy0, w.winfo_height(),
+                        wy1 - wy0))
+    return out
+
+
 # ---------------------------------------------------------------- walkers ---
 def walk(w):
     """Every widget in the tree rooted at w, w first."""

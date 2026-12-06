@@ -158,7 +158,10 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
   repeat spread band; optional analysis columns in the Export dialog; a
   command line (`cli.py reduce|export|figure`); folder notes with a run
   record, copied by exports; a Simple view switch and a "?" on every
-  section header; a skipped-files banner in place of the warning box;
+  section header (one per Fringe section, its math window linking to
+  the guide); even row spacing in the Fringe cards; dialogs sized to
+  their content; Trace colors opens fully and scrolls; FFT Y-axis range
+  shows its buttons; a skipped-files banner in place of the warning box;
   faster slider drags, wheel and pan; a start-up card; minor ticks show on
   dark themes; the 3D key follows Location 'best' as the camera turns; the
   settings file is now `.sparta_settings.json`, copied once from the old

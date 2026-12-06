@@ -282,6 +282,78 @@ def test_escape_binding_on_name_format_and_fix(a, tmp_path):
             d.destroy()
 
 
+# ---------------------------------------------------------- fit to content -
+def _bar_buttons(win, names):
+    return [w for w in _walk(win, [])
+            if w.winfo_class() == "TButton"
+            and str(w.cget("text")).strip() in names]
+
+
+def test_trace_colors_opens_whole_and_its_rows_scroll(a):
+    """Built to the end with a run loaded: the Clear all / Close bar lies
+    inside the window, a short list shows whole and asks for exactly its
+    height, and a long list scrolls inside the 90 % screen cap with the
+    bar still in view."""
+    from conftest import buttons_outside, dead_band, realized, settle
+    from tkinter import ttk
+    try:
+        for n, scrolls in ((3, False), (40, True)):
+            _load(a, [_res("%.2f GPa" % (i * 0.5), i * 0.5)
+                      for i in range(n)])
+            with offscreen(a), realized("1600x1000"):
+                a._open_trace_colors()
+                win = a._trace_colors_win
+                try:
+                    settle(win)
+                    bar = _bar_buttons(win, ("Clear all", "Close"))
+                    assert len(bar) == 2, n
+                    wy1 = win.winfo_rooty() + win.winfo_height()
+                    for b in bar:
+                        assert b.winfo_ismapped(), n
+                        assert b.winfo_rooty() + b.winfo_height() <= wy1, n
+                    sb = [w for w in _walk(win, [])
+                          if isinstance(w, ttk.Scrollbar)]
+                    assert any(w.winfo_ismapped() for w in sb) == scrolls, n
+                    cap = int(a.root.winfo_screenheight() * 0.9)
+                    assert win.winfo_height() <= cap + 2, n
+                    if not scrolls:
+                        assert abs(dead_band(win)) <= 2
+                        assert buttons_outside(win) == []
+                finally:
+                    win.destroy()
+                    a._trace_colors_win = None
+    finally:
+        _load(a, [])
+        quiesce(a)
+
+
+def test_about_ends_under_its_own_last_line(a):
+    """The copy box is as tall as its wrapped lines and the window as tall
+    as it asks: no blank band above the buttons, no line cut off."""
+    from conftest import buttons_outside, dead_band, realized, settle
+    if getattr(a, "_about_win", None) is not None:
+        try:
+            a._about_win.destroy()
+        except tk.TclError:
+            pass
+        a._about_win = None
+    with offscreen(a), realized("1600x1000"):
+        a._about()
+        win = a._about_win
+        try:
+            settle(win)
+            assert abs(dead_band(win)) <= 2, dead_band(win)
+            assert buttons_outside(win) == []
+            txt = [w for w in _walk(win, []) if isinstance(w, tk.Text)][0]
+            assert txt.yview() == (0.0, 1.0), txt.yview()
+            assert txt.get("end-2c", "end-1c").strip(), \
+                "the copy ends on a blank line"
+        finally:
+            win.destroy()
+            a._about_win = None
+    quiesce(a)
+
+
 def test_no_dialog_outlived_this_module():
     """Cheap tripwire: the module opens real Toplevels, and a leaked one
     would tax every later relayout in the session."""

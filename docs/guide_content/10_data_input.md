@@ -125,7 +125,8 @@ Right panel controls
     Full view on. SPARTA remembers the switch. Presets, projects and
     the plot do not change.
   The ? on a section header opens this box at that section's
-    heading.
+    heading. On a Fringe section with math behind it, the ? opens
+    the math window, and its Open in Guide button comes here.
   The Quick Access strip above the tabs holds copies of common
     controls. By default it shows the Stacked & 3D mode, sm, df,
     line width, colormap, theme background and both axis units. Its

@@ -364,3 +364,104 @@ def test_the_question_mark_opens_the_guide_at_the_entry(a):
             assert line == "STYLE > LEGEND"
     finally:
         a.ref_kind.set(keep)
+
+
+# ------------------------------------------------- one "?" on Fringe ---
+def _fringe_recs(a):
+    import fringe_panel
+    import guide_tour
+    guide_tour.build_fringe(a)
+    return [_rec(a, t) for t in fringe_panel.FRINGE_SECTIONS]
+
+
+def _glyphs(a, rec):
+    """The help glyphs in a section header (the app's own register)."""
+    hdr = rec["caret"].master
+    return [w for w in hdr.winfo_children()
+            if w in getattr(a, "_help_btns", [])]
+
+
+def test_every_fringe_section_wears_one_question_mark_in_the_app_slot(a):
+    """One "?" per Fringe header, the app's own glyph packed exactly as
+    `_group` packs it, so the theme pass re-stamps it and it stands at the
+    same x as on every other tab."""
+    recs = _fringe_recs(a)
+    ref = _rec(a, "Axis")["help_btn"].pack_info()
+    for r in recs:
+        g = _glyphs(a, r)
+        assert len(g) == 1, (r["key"], len(g))
+        assert g[0] is r["help_btn"], r["key"]
+        pi = g[0].pack_info()
+        assert (pi["side"], str(pi["padx"])) == (ref["side"],
+                                                 str(ref["padx"])), r["key"]
+        assert str(g[0].cget("takefocus")) == "1", r["key"]
+        for seq in ("<Button-1>", "<Return>", "<Key-space>"):
+            assert g[0].bind(seq), (r["key"], seq)
+    nb = a.rnotebook
+    keep = nb.index(nb.select())
+    try:
+        with realized("1600x1000"):
+            a._select_tab_named("Fringe")
+            a.root.update_idletasks()
+            a.root.update()
+            xs = set(_glyphs(a, r)[0].winfo_rootx() for r in recs)
+            assert len(xs) == 1, xs
+    finally:
+        nb.select(keep)
+        a._on_tab_changed()
+        quiesce(a)
+
+
+def test_a_math_section_question_mark_opens_its_math_with_a_guide_link(
+        a, monkeypatch):
+    """Stack has a math window: its "?" opens it, and the window's foot
+    carries Open in Guide (to the Stack entry) and Close.  Pressure point
+    has none: its "?" opens the Guide as on the other tabs."""
+    import fringe_panel
+    recs = dict((r["key"], r) for r in _fringe_recs(a))
+    fw = a._fringe
+    calls = []
+    monkeypatch.setattr(a, "_open_section_help",
+                        lambda k: calls.append(k) or True)
+    assert recs["Stack"]["help_btn"]._sparta_tip.text == \
+        fringe_panel.INFO_TIP
+    nb = a.rnotebook
+    keep = nb.index(nb.select())
+    try:
+        with offscreen(a), realized("1600x1000"):
+            a._select_tab_named("Fringe")
+            a.root.update_idletasks()
+            a.root.update()
+            recs["Stack"]["help_btn"].event_generate("<Button-1>", x=2, y=2)
+            a.root.update()
+            win = fw._info
+            assert win is not None and win.winfo_exists()
+            assert fw._info_topic == "Stack"
+            assert calls == [], "the math window, not the Guide"
+            btns = [w for w in _walk_all(win)
+                    if isinstance(w, ttk.Button)]
+            names = [str(b.cget("text")).strip() for b in btns]
+            guide = [b for b, n in zip(btns, names)
+                     if n.endswith("Open in Guide")]
+            assert guide and any(n.endswith("Close") for n in names), names
+            guide[0].invoke()
+            assert calls == ["Stack"]
+            fw._close_info()
+            recs["Pressure point"]["help_btn"].event_generate(
+                "<Button-1>", x=2, y=2)
+            a.root.update()
+            assert calls == ["Stack", "Pressure point"]
+            assert fw._info is None
+    finally:
+        fw._close_info()
+        nb.select(keep)
+        a._on_tab_changed()
+        quiesce(a)
+
+
+def _walk_all(w):
+    out = []
+    for c in w.winfo_children():
+        out.append(c)
+        out.extend(_walk_all(c))
+    return out

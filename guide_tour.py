@@ -200,9 +200,11 @@ PANEL_GUIDE = (
     "Plot tab. 'Find a setting' opens the section that holds a control.\n"
     "Quick Access, the strip above the tabs, holds second copies of\n"
     "frequent controls; its gear picks them. The ? on a section header\n"
-    "opens the guide at that section. The Simple view switch shows only\n"
-    "the sections a first figure needs; Find still finds every control\n"
-    "and tags a hidden one 'in Full view'.\n"
+    "opens the guide at that section. On a Fringe section with math\n"
+    "behind it, the ? opens the math window, whose Open in Guide button\n"
+    "comes here. The Simple view switch shows only the sections a first\n"
+    "figure needs; Find still finds every control and tags a hidden one\n"
+    "'in Full view'.\n"
     "\n"
     "PLOT AREA > SESSION TABS\n"
     "  Each tab is a separate session with its own data, folders,\n"
@@ -5110,7 +5112,9 @@ def show_welcome(app):
     win.bind("<Escape>", lambda e: win.destroy())
 
     ic = getattr(app, "_icons", {})
-    hdr = ttk.Frame(win, padding=(14, 12, 14, 4))
+    # no top padding: the 44 px mark and the wordmark's own leading
+    # already hold the ink about 12 px under the title bar
+    hdr = ttk.Frame(win, padding=(14, 0, 14, 4))
     hdr.pack(fill="x")
     _markw = 0
     if ic.get("mark_lg") is not None:
@@ -5138,7 +5142,7 @@ def show_welcome(app):
                     wraplength=max(140, W - 2 * 14 - _markw - 8))
     lead.pack(anchor="w")
 
-    outer = ttk.Frame(win, padding=(14, 6, 14, 10))
+    outer = ttk.Frame(win, padding=(14, 6, 14, 0))
     outer.pack(fill="both", expand=True)
     card = app._card(outer, grow="x")
     card.pack(fill="x")
@@ -5153,7 +5157,10 @@ def show_welcome(app):
                          variable=again)
     cb.pack(anchor="w", pady=(10, 0))
 
-    bar = ttk.Frame(win, padding=(14, 4, 14, 12))
+    # one 8 px band above the buttons and 8 px under them, ink to ink
+    # (the dialog house rule): the checkbox carries about 6 px of its own
+    # air under its box, so the bar adds 2 and outer adds nothing
+    bar = ttk.Frame(win, padding=(14, 2, 14, 8))
     bar.pack(side="bottom", fill="x")
 
     def remember():
