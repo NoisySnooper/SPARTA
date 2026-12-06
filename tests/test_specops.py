@@ -1,5 +1,5 @@
 """Spectral operations (specops.py): reference transform, validity mask,
-mask runs, repeat statistics, heat map grid.
+mask runs, repeat statistics.
 
 Pure module: no App, no Tk.
 """
@@ -187,71 +187,6 @@ def test_repeat_stats_matches_numpy_and_rejects_ragged():
     assert np.allclose(sd, x.std(0, ddof=1))
     with pytest.raises(ValueError):
         so.repeat_stats([np.ones(3), np.ones(4)])
-
-
-# ---------------------------------------------------------------- heatmap
-def test_heatmap_shapes_and_sorting():
-    recs = [_record(pressure=p, seed=i) for i, p in enumerate([5.0, 1.0, 3.0])]
-    xe, pe, Z, order = so.heatmap_grid(recs, nx=100, return_order=True)
-    assert xe.shape == (101,) and Z.shape == (3, 100)
-    assert pe.shape == (4,)
-    assert np.all(np.diff(pe) > 0) and np.all(np.diff(xe) > 0)
-    assert order.tolist() == [1, 2, 0]
-    assert np.allclose(pe, [0.0, 2.0, 4.0, 6.0])
-
-
-def test_heatmap_bin_average_keeps_narrow_band():
-    wl = np.linspace(400, 800, 4001)
-    y = np.zeros_like(wl)
-    y[2000] = 100.0                          # one-point band
-    rec = {"wl": wl, "absorbance": y, "pressure_val": 2.0}
-    xe, pe, Z = so.heatmap_grid([rec], nx=40)
-    assert Z.shape == (1, 40)
-    assert np.nansum(Z) * (4001 / 40) == pytest.approx(100.0, rel=0.05)
-    assert np.allclose(pe, [1.5, 2.5])       # single trace: +-0.5 GPa
-
-
-def test_heatmap_duplicate_pressures_separate_rows():
-    recs = [_record(pressure=p, seed=i) for i, p in enumerate([1.0, 2.0, 2.0])]
-    xe, pe, Z = so.heatmap_grid(recs, nx=50)
-    assert Z.shape == (3, 50)
-    assert np.allclose(pe, [0.5, 1.5, 2.0, 2.5])
-
-
-def test_heatmap_descending_wl_and_wn_unit():
-    r = _record(n=300)
-    rd = {k: (v[::-1] if isinstance(v, np.ndarray) else v)
-          for k, v in r.items()}
-    a = so.heatmap_grid([r], nx=60)[2]
-    b = so.heatmap_grid([rd], nx=60)[2]
-    assert np.allclose(a, b, equal_nan=True)
-    xe, _, Zn = so.heatmap_grid([r], x_unit="wn", nx=300)
-    assert np.all(np.diff(xe) > 0)
-    assert xe[0] == pytest.approx(1e7 / 900) and xe[-1] == pytest.approx(1e7 / 400)
-    # sparse end of the wn grid is filled by interpolation, not left empty
-    assert np.isfinite(Zn).sum() > 0.95 * Zn.size
-
-
-def test_heatmap_nan_gap_stays_nan_and_skips_bad_records():
-    r = _record(n=400)
-    r["absorbance"] = r["absorbance"].copy()
-    r["absorbance"][100:200] = np.nan
-    bad = dict(r, pressure_val=float("nan"))
-    xe, pe, Z, order = so.heatmap_grid([bad, r], nx=400, return_order=True)
-    assert order.tolist() == [1]
-    centres = 0.5 * (xe[1:] + xe[:-1])
-    gap = (centres > r["wl"][101]) & (centres < r["wl"][198])
-    assert np.isnan(Z[0, gap]).all()
-    e = so.heatmap_grid([], nx=10)
-    assert e[2].shape == (0, 0)
-
-
-def test_heatmap_callable_y_key_and_x_range():
-    r = _record(n=200)
-    xe, _, Z = so.heatmap_grid([r], y_key=lambda rec: rec["bg_c"] * 0 + 7.0,
-                               x_range=(800, 500), nx=30)
-    assert xe[0] == pytest.approx(500) and xe[-1] == pytest.approx(800)
-    assert np.allclose(Z, 7.0)
 
 
 def test_no_gui_imports():

@@ -205,6 +205,13 @@ def test_survives_a_theme_switch(a):
             from matplotlib.colors import to_hex
             assert to_hex(view.fig.get_facecolor()) == to_hex(face)
             assert view.ax.get_lines()
+            # minor ticks (the log chi-square axis has them) wear the ink
+            # of the major ticks
+            for _ax in (view.ax, view.axr):
+                for _axis in (_ax.xaxis, _ax.yaxis):
+                    assert to_hex(_axis.get_minor_ticks(1)[0]
+                                  .tick1line.get_color()) == to_hex(
+                        _axis.get_major_ticks(1)[0].tick1line.get_color())
             # the app's own label walk reached this window's labels
             assert str(view.status.cget("background")) == uibg
     finally:

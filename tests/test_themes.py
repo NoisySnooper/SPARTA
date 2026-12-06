@@ -192,3 +192,66 @@ def test_icon_map_covers_buttons_without_breaking_any_of_them(a):
             assert got[lab], "%r lost its icon" % lab
             assert got[lab] in live, "%r wears a dead image" % lab
     assert checked >= 10, "the sample labels no longer exist"
+
+
+# ---------------------------------------------------------------- ticks ----
+def test_minor_ticks_take_the_major_tick_colour_on_a_dark_theme(a):
+    """tick_params colours only the major ticks unless told otherwise, and
+    a minor tick left black cannot be seen on a dark page. Overlay X and
+    Y, the colorbar, the 3D axes and the Inspect right axis, in one theme
+    switch."""
+    from conftest import make_result, quiesce
+    from matplotlib.colors import to_hex
+
+    def same(axis, where):
+        major = to_hex(axis.get_major_ticks(1)[0].tick1line.get_color())
+        minor = to_hex(axis.get_minor_ticks(1)[0].tick1line.get_color())
+        assert minor == major, (where, major, minor)
+        return major
+
+    def draw():
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+        a.canvas.draw()
+
+    recs = [make_result("%.2f GPa" % p, p) for p in (1.0, 2.0, 3.0)]
+    a._finish_run(recs, [], "ticks")
+    keep = [(v, v.get()) for v in (a.theme_mode, a.mode, a.wf_mode,
+                                   a.minor_ticks, a.cmap, a.colorbar_on,
+                                   a.legend_on)]
+    try:
+        a.theme_mode.set("solarized")
+        ROOT.update_idletasks()
+        a.mode.set("overlay")
+        a.wf_mode.set("off")
+        a.minor_ticks.set(True)
+        a.cmap.set("viridis")
+        a.legend_on.set(False)
+        a.colorbar_on.set(True)
+        a._last_cbar = None
+        draw()
+        for nm, axis in (("x", a.ax.xaxis), ("y", a.ax.yaxis)):
+            assert axis.get_minor_ticks(), nm + ": no minor ticks drawn"
+            major = same(axis, "overlay " + nm)
+            assert major != "#000000", "overlay ticks stayed black"
+        assert a._last_cbar is not None
+        same(a._last_cbar.ax.yaxis, "colorbar")
+        a.colorbar_on.set(False)
+        a.wf_mode.set("3D ridge")
+        draw()
+        for nm in ("x", "y", "z"):
+            same(getattr(a.ax, nm + "axis"), "3D " + nm)
+        a.wf_mode.set("off")
+        a.mode.set("inspect")
+        a.inspect_p.set(recs[0]["label"])
+        a.ins_A.set(True)
+        draw()
+        twins = [x for x in a.fig.axes if x is not a.ax]
+        assert twins, "no right axis in Inspect"
+        same(twins[0].yaxis, "inspect right axis")
+    finally:
+        for v, val in keep:
+            v.set(val)
+        ROOT.update_idletasks()
+        quiesce(a)

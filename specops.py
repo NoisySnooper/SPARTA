@@ -7,7 +7,6 @@ records (the dicts built by ``engine.process_group``):
   * ``validity_mask``        per-wavelength trust mask with reason codes
   * ``mask_runs``            contiguous spans of a mask, for shading
   * ``repeat_stats``         mean, sample SD and count over retakes
-  * ``heatmap_grid``         pressure by x grid ready for ``pcolormesh``
 
 Every function accepts wavelength grids in either direction and treats NaN
 as "no data". Nothing here imports Tk or matplotlib.
@@ -15,12 +14,9 @@ as "no data". Nothing here imports Tk or matplotlib.
 import numpy as np
 
 __all__ = ["reference_transform", "dark_noise", "validity_mask",
-           "mask_runs", "repeat_stats", "heatmap_grid", "unit_x",
+           "mask_runs", "repeat_stats",
            "REASON_OK", "REASON_NONFINITE", "REASON_WEAK_REF",
-           "REASON_NOISE_FLOOR", "REASON_SATURATED", "REASON_NAMES",
-           "EV_NM"]
-
-EV_NM = 1239.84193          # E[eV] = EV_NM / wavelength[nm] (same as app.py)
+           "REASON_NOISE_FLOOR", "REASON_SATURATED", "REASON_NAMES"]
 
 # validity reason codes (uint8). Order of the tuple = code value.
 REASON_OK = 0
@@ -282,156 +278,3 @@ def repeat_stats(rep_abs):
     sd = np.sqrt(np.where(cnt >= 2, var, np.nan))
     return mean, sd, cnt.astype(np.intp)
 
-
-# ---------------------------------------------------------------- heatmap
-def unit_x(record, x_unit):
-    """X array of a record in ``x_unit``: 'wl' nm, 'wn' cm^-1
-    (= 1e7 / wl), 'ev' eV (= 1239.84193 / wl). Non-positive wl gives NaN.
-    Uses ``record['wn']`` for 'wn' when present."""
-    wl = _f(record["wl"])
-    if x_unit == "wl":
-        return wl
-    if x_unit == "wn" and record.get("wn") is not None:
-        return _f(record["wn"])
-    if x_unit not in ("wn", "ev"):
-        raise ValueError("x_unit must be 'wl', 'wn' or 'ev', got %r"
-                         % (x_unit,))
-    c = 1.0e7 if x_unit == "wn" else EV_NM
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(wl > 0, c / wl, np.nan)
-
-
-def _pressure_edges(p, single_half=0.5):
-    """Row edges for sorted pressures p (len m >= 1), duplicates kept.
-
-    Distinct values get cells bounded by midpoints between neighbours; the
-    outer edges sit half the adjacent gap beyond the first/last value
-    (``single_half`` GPa either side when only one distinct value exists).
-    A value that occurs c times has its cell split into c equal rows."""
-    u, cnt = np.unique(p, return_counts=True)
-    if u.size == 1:
-        h = single_half
-        ue = np.array([u[0] - h, u[0] + h])
-    else:
-        mid = 0.5 * (u[1:] + u[:-1])
-        ue = np.concatenate(([u[0] - (mid[0] - u[0])], mid,
-                             [u[-1] + (u[-1] - mid[-1])]))
-    if np.all(cnt == 1):
-        return ue
-    parts = []
-    for i in range(u.size):
-        c = int(cnt[i])
-        parts.append(np.linspace(ue[i], ue[i + 1], c + 1)[:-1])
-    parts.append(ue[-1:])
-    return np.concatenate(parts)
-
-
-def heatmap_grid(records, y_key="absorbance", x_unit="wl", nx=600,
-                 x_range=None, return_order=False):
-    """Resample every record onto one x grid for a pressure heat map.
-
-    Inputs: ``records`` (result dicts), ``y_key`` (a record key such as
-    'absorbance', 'samp_c', 'bg_c', 'dark_c', or a callable
-    ``f(record) -> array`` on the record's ``wl`` grid), ``x_unit``
-    ('wl', 'wn' or 'ev', see ``unit_x``), ``nx`` (maximum columns) and an
-    optional ``x_range=(lo, hi)`` in ``x_unit`` (default: the union of all
-    records' finite x).
-
-    Rows: records whose ``pressure_val`` is finite, sorted by pressure
-    (stable, so equal pressures keep input order). Records with a
-    non-finite pressure or no finite x are left out.
-
-    Columns: ncol = min(nx, largest number of finite points in any kept
-    record), at least 1. ``x_edges`` = ncol + 1 evenly spaced edges from
-    lo to hi, ascending in ``x_unit`` whatever the input direction.
-
-    Values: Z[i, j] is the mean of row i's finite y values whose x lies in
-    [x_edges[j], x_edges[j+1]) (the last column also includes hi). Bin
-    averaging keeps narrow bands from being aliased away when a record has
-    more points than columns. A column that receives no sample (the record
-    is coarser than the grid there, common at one end in 'wn' or 'ev')
-    takes the record's linear interpolation at the column centre; that
-    interpolation does not bridge NaN gaps, and columns outside the
-    record's own x range stay NaN.
-
-    Pressure edges (``p_edges``, GPa, strictly increasing, length m + 1):
-    midpoints between consecutive distinct pressures, outer edges half the
-    adjacent gap beyond the first and last pressure (plus or minus 0.5 GPa
-    when all pressures are equal). A pressure that occurs c times keeps c
-    separate rows: its cell is split into c equal sub-rows.
-
-    Returns ``(x_edges, p_edges, Z)`` with Z of shape (m, ncol), ready for
-    ``pcolormesh(x_edges, p_edges, Z)``; with ``return_order=True`` a
-    fourth item, the int array of input indices of the rows in order.
-    No usable records gives empty arrays (Z of shape (0, 0)).
-
-    Cost: one bincount pair per record, about 0.15 ms per 5,360-point
-    record (about 2 ms for 19 records at 636 columns).
-    """
-    if x_unit not in ("wl", "wn", "ev"):
-        raise ValueError("x_unit must be 'wl', 'wn' or 'ev', got %r"
-                         % (x_unit,))
-    nx = max(1, int(nx))
-    rows = []                               # (pressure, index, x, y)
-    for i, r in enumerate(records):
-        try:
-            p = float(r.get("pressure_val"))
-        except (TypeError, ValueError):
-            continue
-        if not np.isfinite(p):
-            continue
-        y = y_key(r) if callable(y_key) else r.get(y_key)
-        if y is None:
-            continue
-        x = unit_x(r, x_unit).ravel()
-        y = _f(y).ravel()
-        if x.size != y.size:
-            continue
-        fx = np.isfinite(x)
-        if not fx.any():
-            continue
-        rows.append((p, i, x, y))
-    empty = (np.zeros(0), np.zeros(0), np.zeros((0, 0)))
-    if not rows:
-        return empty + (np.zeros(0, dtype=np.intp),) if return_order \
-            else empty
-    rows.sort(key=lambda t: t[0])           # stable
-    if x_range is not None:
-        lo, hi = sorted((float(x_range[0]), float(x_range[1])))
-    else:
-        lo = min(float(np.nanmin(t[2])) for t in rows)
-        hi = max(float(np.nanmax(t[2])) for t in rows)
-    if not hi > lo:
-        hi = lo + (abs(lo) * 1e-6 or 1e-6)
-    npts = max(int(np.isfinite(t[2]).sum()) for t in rows)
-    ncol = max(1, min(nx, npts))
-    x_edges = np.linspace(lo, hi, ncol + 1)
-    centres = 0.5 * (x_edges[1:] + x_edges[:-1])
-    scale = ncol / (hi - lo)
-    Z = np.full((len(rows), ncol), np.nan)
-    for k, (_, _, x, y) in enumerate(rows):
-        fx = np.isfinite(x)
-        use = fx & np.isfinite(y) & (x >= lo) & (x <= hi)
-        if use.any():
-            j = ((x[use] - lo) * scale).astype(np.intp)
-            np.clip(j, 0, ncol - 1, out=j)
-            s = np.bincount(j, weights=y[use], minlength=ncol)
-            c = np.bincount(j, minlength=ncol)
-            hit = c > 0
-            Z[k, hit] = s[hit] / c[hit]
-        else:
-            hit = np.zeros(ncol, dtype=bool)
-        if not hit.all():
-            xs = x[fx]; ys = y[fx]
-            if xs.size > 1 and not np.all(xs[1:] >= xs[:-1]):
-                o = np.argsort(xs, kind="mergesort")
-                xs = xs[o]; ys = ys[o]
-            miss = ~hit
-            Z[k, miss] = np.interp(centres[miss], xs, ys,
-                                   left=np.nan, right=np.nan)
-    p_sorted = np.array([t[0] for t in rows])
-    p_edges = _pressure_edges(p_sorted)
-    if return_order:
-        return x_edges, p_edges, Z, np.array([t[1] for t in rows],
-                                             dtype=np.intp)
-    return x_edges, p_edges, Z

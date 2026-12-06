@@ -7671,7 +7671,7 @@ class FringeWorkbench(object):
                       color=ink)
         ax.set_ylabel(r"Fringe amplitude $V_m$  ($=2R^{m}$)", fontsize=9,
                       color=ink)
-        ax.tick_params(labelsize=9, colors=ink)
+        ax.tick_params(which="both", labelsize=9, colors=ink)
 
         # removed-fraction twin axis
         tw = ax.twinx()

@@ -365,3 +365,128 @@ def test_saved_figure_is_untouched_by_a_thinned_frame():
         assert n == 1
         canvas.draw()
     assert png() == before
+
+
+# ===================================================== 3D legend "best" ===
+def _box_size(leg, renderer):
+    """The (width, height, xdescent, ydescent) the packer asks about."""
+    box = leg._legend_box
+    try:
+        bb = box.get_bbox(renderer)
+        return bb.width, bb.height, -bb.x0, -bb.y0
+    except AttributeError:                          # matplotlib < 3.7
+        return box.get_extent(renderer)
+
+
+def _scene_3d(azim, cells=12):
+    """A 3D axes with a dense lid of points over half the top of the box and
+    a flat sheet on the floor, viewed from azimuth `azim`. Zoomed so the
+    lid reaches the top corners of the axes, where the key wants to go."""
+    from mpl_toolkits.mplot3d import Axes3D        # noqa: F401 (projection)
+    fig = Figure(figsize=(6.4, 5.0), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111, projection="3d")
+    gx, gy = np.meshgrid(np.linspace(0.0, 1.0, 30),
+                         np.linspace(-1.0, 1.0, 60))
+    ax.plot(gx.ravel(), gy.ravel(), np.ones(gx.size), ls="none",
+            marker=".", ms=2, label="lid")
+    g = np.linspace(-1.0, 1.0, cells)
+    X, Y = np.meshgrid(g, g)
+    ax.plot_surface(X, Y, np.full_like(X, -1.0), alpha=0.3)
+    ax.plot([-1.0, 1.0], [-1.0, -1.0], [-1.0, -1.0], label="edge")
+    for setlim in (ax.set_xlim, ax.set_ylim, ax.set_zlim):
+        setlim(-1.0, 1.0)
+    ax.set_box_aspect((1, 1, 1), zoom=1.8)
+    ax.view_init(elev=25, azim=azim)
+    leg = ax.legend(loc="best")
+    canvas.draw()
+    return fig, canvas, ax, leg
+
+
+def _projected_points(ax):
+    """The display points of the lines and the sheet, gathered here without
+    plotfast so the count below checks the scorer instead of repeating it."""
+    pts = []
+    for ln in ax.lines:
+        pts.append(ln.get_transform().transform(ln.get_path().vertices))
+    for col in ax.collections:
+        for p in col.get_paths():
+            pts.append(col.get_transform().transform(p.vertices))
+    return np.concatenate(pts)
+
+
+def _candidate_counts(leg, renderer, pts):
+    from matplotlib.transforms import Bbox
+    w, h, xd, yd = _box_size(leg, renderer)
+    box = Bbox.from_bounds(0, 0, w, h)
+    out = {}
+    for idx in range(1, len(leg.codes)):
+        l, b = leg._get_anchored_bbox(idx, box, leg.get_bbox_to_anchor(),
+                                      renderer)
+        inside = ((l < pts[:, 0]) & (pts[:, 0] < l + w)
+                  & (b < pts[:, 1]) & (pts[:, 1] < b + h))
+        out[idx] = (int(inside.sum()), (l + xd, b + yd))
+    return out
+
+
+def test_3d_best_legend_takes_the_emptiest_candidate_and_follows_the_view():
+    """At every azimuth the chosen box holds the fewest projected vertices
+    of matplotlib's nine candidates (the first empty one in code order when
+    there is one), and when the camera brings the data under the first
+    spot the key goes somewhere else."""
+    picks, counts = [], []
+    for azim in (-60.0, 30.0, 120.0, 210.0):
+        fig, canvas, ax, leg = _scene_3d(azim)
+        r = canvas.get_renderer()
+        w, h, xd, yd = _box_size(leg, r)
+        got = plotfast.best_legend_offset_3d(leg, w, h, xd, yd, r)
+        assert got is not None, azim
+        cand = _candidate_counts(leg, r, _projected_points(ax))
+        # 'right' (5) and 'center right' (7) are the same box
+        idx = sorted(k for k, (_n, xy) in cand.items()
+                     if np.allclose(xy, got, rtol=0, atol=1e-9))
+        assert idx, (azim, got)
+        low = min(n for n, _xy in cand.values())
+        assert cand[idx[0]][0] == low, (azim, idx[0], cand)
+        if low == 0:
+            assert idx[0] == min(k for k, (n, _) in cand.items() if n == 0)
+        picks.append(idx[0])
+        counts.append({k: n for k, (n, _xy) in cand.items()})
+    assert len(set(picks)) >= 2, picks
+    # the data moved under the first spot at some later view, and the key
+    # left it there
+    assert any(c[picks[0]] > c[p] and p != picks[0]
+               for c, p in zip(counts[1:], picks[1:])), (picks, counts)
+
+
+def test_3d_best_legend_declines_2d_axes_and_other_locations():
+    fig = Figure()
+    canvas = FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
+    ax.plot([0, 1], [0, 1], label="a")
+    leg = ax.legend(loc="best")
+    canvas.draw()
+    r = canvas.get_renderer()
+    assert plotfast.best_legend_offset_3d(leg, 50, 20, 0, 0, r) is None
+    fig, canvas, ax, leg = _scene_3d(-60.0)
+    leg.set_loc("upper left") if hasattr(leg, "set_loc") else setattr(
+        leg, "_loc", 2)
+    assert plotfast.best_legend_offset_3d(leg, 50, 20, 0, 0,
+                                          canvas.get_renderer()) is None
+
+
+def test_3d_best_legend_scorer_is_cheap_on_a_large_surface():
+    """A 90 x 90 sheet is about 8,000 polygons and 40,000 vertices. The
+    scorer runs on every orbit frame, so it must stay a small part of one;
+    the bound is generous so a slow machine does not fail it."""
+    import time
+    fig, canvas, ax, leg = _scene_3d(-60.0, cells=91)
+    r = canvas.get_renderer()
+    w, h, xd, yd = _box_size(leg, r)
+    plotfast.best_legend_offset_3d(leg, w, h, xd, yd, r)     # warm
+    t0 = time.perf_counter()
+    for _ in range(5):
+        assert plotfast.best_legend_offset_3d(leg, w, h, xd, yd, r) \
+            is not None
+    per = (time.perf_counter() - t0) / 5.0
+    assert per < 0.25, "%.1f ms per placement" % (per * 1000.0)

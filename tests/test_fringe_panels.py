@@ -252,6 +252,21 @@ def test_the_panel_title_keeps_its_number(a, fw):
     assert any("n*t =" in h for h in heads), heads
 
 
+@gui
+def test_the_panel_minor_ticks_take_the_ink_of_the_major_ticks(a, fw):
+    """The optical-path axis carries minor ticks; they are drawn in the
+    page ink like the major ones, or a dark page hides them."""
+    from matplotlib.colors import to_hex
+    _load(a, fw, [_two_peak_rec()])
+    _plain_stack(fw, pressure=HIS_P_GPA)
+    fw._request_redraw(now=True)
+    ax = fw._axes["Background"]
+    assert ax.xaxis.get_minor_ticks()
+    major = to_hex(ax.xaxis.get_major_ticks()[0].tick1line.get_color())
+    minor = to_hex(ax.xaxis.get_minor_ticks()[0].tick1line.get_color())
+    assert minor == major
+
+
 # ===========================================================================
 # two residual tiers, his n*t values, his window clipping
 # ===========================================================================

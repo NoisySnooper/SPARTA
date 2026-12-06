@@ -1357,7 +1357,7 @@ class BandFitWindow(object):
             ax.set_facecolor(face)
             for sp in ax.spines.values():
                 sp.set_color(ink)
-            ax.tick_params(colors=ink, labelsize=8)
+            ax.tick_params(which="both", colors=ink, labelsize=8)
             ax.xaxis.label.set_color(ink)
             ax.yaxis.label.set_color(ink)
             ax.title.set_color(ink)

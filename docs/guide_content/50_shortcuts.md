@@ -38,7 +38,6 @@ Plot, with the keyboard
   + / -          Zoom (2D about center; 3D camera)
   0              Fit the 2D view / reset the 3D camera
   1 / 2 / 3 / 4  Stacked & 3D: off / 2D stacked / 3D ridge / 3D shape
-  5              Stacked & 3D: Heat map
   [  /  ]        Previous / next colormap
   Ctrl+R         Reset 3D view
 

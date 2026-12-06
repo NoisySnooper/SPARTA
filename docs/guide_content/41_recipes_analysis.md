@@ -88,14 +88,6 @@ SHOW THE SPREAD OF REPEATED SCANS
      It is off while Compare to names a reference.
 
 
-VIEW A PRESSURE SERIES AS A HEAT MAP
-
-  1. In PLOT > STACKED & 3D, set Mode to Heat map, or press 5.
-  2. The series value runs up the side. The Y axis channel sets the
-     color.
-  3. With C and D both shown, only the compression branch is drawn.
-
-
 FIT ABSORPTION BANDS
 
   1. Press Ctrl+B, or Tools > 'Band fit...'. It needs loaded traces.

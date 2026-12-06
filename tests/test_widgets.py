@@ -249,3 +249,60 @@ def test_smoothing_dialog_clamps_the_point_counts(a):
         finally:
             by_text(win, "Cancel").invoke()
             ROOT.update()
+
+
+# ---------------------------------------------------------------------------
+# typed values in the Ticks group
+# ---------------------------------------------------------------------------
+def _fire(widget, sequence):
+    """Run a widget's own binding for `sequence` without giving it the
+    keyboard focus (a key event only reaches the focus window)."""
+    import re
+    script = widget.bind(sequence)
+    assert script, sequence
+    script = re.sub(r"%(.)", lambda m: str(widget) if m.group(1) == "W"
+                    else "0", script)
+    widget.tk.eval(script)
+
+
+def test_typed_tick_label_font_and_rotation_redraw_on_return(a):
+    """The two spinboxes of the Ticks group redraw from a typed value on
+    Return and on leaving the box, not only from their arrows."""
+    a._finish_run([_res("D", "S", "1.00", 1.0), _res("D", "S", "2.00", 2.0)],
+                  [], "ticks")
+    fs, rot = a._tick_spins
+    for sb in (fs, rot):
+        assert sb.bind("<Return>") and sb.bind("<FocusOut>")
+    keep = (a.tick_fs.get(), a.xtick_rot.get(), a.mode.get(),
+            a.wf_mode.get())
+    try:
+        a.mode.set("overlay")
+        a.wf_mode.set("off")
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+
+        def size():
+            return a.ax.xaxis.get_major_ticks()[0].label1.get_fontsize()
+        before = size()
+        fs.delete(0, "end")
+        fs.insert(0, "17")
+        assert a.tick_fs.get() == 17 and size() == before   # typed only
+        _fire(fs, "<Return>")
+        ROOT.update()
+        quiesce(a)
+        a._settle_now()
+        assert size() == 17
+        rot.delete(0, "end")
+        rot.insert(0, "30")
+        _fire(rot, "<FocusOut>")
+        ROOT.update()
+        quiesce(a)
+        a._settle_now()
+        assert a.ax.xaxis.get_major_ticks()[0].label1.get_rotation() == 30
+    finally:
+        a.tick_fs.set(keep[0])
+        a.xtick_rot.set(keep[1])
+        a.mode.set(keep[2])
+        a.wf_mode.set(keep[3])
+        quiesce(a)

@@ -327,8 +327,6 @@ SPREAD_ALPHA = 0.2            # repeat-spread band opacity
 REF_NONE = "None"             # the Compare-to value that means no reference
 REF_KINDS = ("difference", "ratio")
 CMP_SECTION = "Compare & quality"
-HEATMAP_MODE = "Heat map"
-HEATMAP_NX_MAX = 1200         # heat-map columns: canvas width, at most this
 # The five rows of EXPORT > DATA FILES, top to bottom. The section and the
 # Export dialog build from the same three maps and bind to the same
 # variables, so the two surfaces cannot drift apart.
@@ -413,7 +411,7 @@ APP_TITLE = BRAND["name"]          # window title; org details in About
 # keys pick them. "3D shape" draws the same continuous surface the 3D Printing
 # export prints, live and orbitable; WF_3D is what every 3D branch asks, so
 # a new 3D mode cannot be missed by one of them.
-WF_MODES = ["off", "2D stacked", "3D ridge", "3D shape", "Heat map"]
+WF_MODES = ["off", "2D stacked", "3D ridge", "3D shape"]
 WF_3D = ("3D ridge", "3D shape")
 # Pressure-axis interpolation for the 3D shape surface, canonical value ->
 # label (rule 29: the var keeps the short code export3d and the provenance
@@ -612,7 +610,6 @@ SHORTCUTS_TEXT = (
     "+ / -          Zoom (2D about center; 3D camera)\n"
     "0              Fit the 2D view / reset the 3D camera\n"
     "1 / 2 / 3 / 4  Stacked & 3D: off / 2D stacked / 3D ridge / 3D shape\n"
-    "5              Stacked & 3D: heat map (pressure by X, color = Y)\n"
     "[  /  ]        Previous / next colormap\n"
     "F1             This shortcuts list\n"
     "Esc            Close the dialog on top\n"
@@ -1755,7 +1752,6 @@ class App:
         b("<Key-2>", lambda e: self._hotkey_wf("2D stacked"))
         b("<Key-3>", lambda e: self._hotkey_wf("3D ridge"))
         b("<Key-4>", lambda e: self._hotkey_wf("3D shape"))
-        b("<Key-5>", lambda e: self._hotkey_wf(HEATMAP_MODE))
         b("<bracketleft>", lambda e: self._cycle_cmap(-1))
         b("<bracketright>", lambda e: self._cycle_cmap(1))
         b("<Control-Tab>", lambda e: self._cycle_tab(1))
@@ -1827,6 +1823,15 @@ class App:
         if self._typing_in_box():
             return
         self.wf_mode.set(mode)
+
+    def _wf_mode_known(self):
+        """Put a Stacked & 3D mode this version does not draw back to off."""
+        try:
+            v = self.wf_mode.get()
+        except tk.TclError:
+            v = None
+        if v not in WF_MODES:
+            self.wf_mode.set("off")
 
     def _step_cmap(self, step):
         """Walk the colormap list one step.
@@ -8741,9 +8746,9 @@ class App:
                 self.canvas.resize(evt)
             except Exception:
                 return
-            # The margins from tight_layout, the 3D fit, a pinned "best"
-            # legend spot and the heat map's column count were all worked
-            # out for the size the figure had when it was built. Rebuild
+            # The margins from tight_layout, the 3D fit and a pinned "best"
+            # legend spot were all worked out for the size the figure had
+            # when it was built. Rebuild
             # now, before the paint canvas.resize queued comes round, so
             # that one paint shows the figure a direct rebuild at this size
             # gives. A figure whose look does not depend on its size (the
@@ -11267,8 +11272,9 @@ class App:
             _te.bind("<Return>", lambda e: self._redraw())
             _te.bind("<FocusOut>", lambda e: self._redraw())
         self._lbl(ln2, text="Label font").pack(side="left", padx=(PAD_X, 0))
-        ttk.Spinbox(ln2, from_=2, to=72, textvariable=self.tick_fs, width=4,
-                    command=self._redraw).pack(side="left", padx=(PAD_X, 0))
+        _tfs = ttk.Spinbox(ln2, from_=2, to=72, textvariable=self.tick_fs,
+                           width=4, command=self._redraw)
+        _tfs.pack(side="left", padx=(PAD_X, 0))
         fmr = ttk.Frame(at); fmr.pack(fill="x", pady=PAD_ROW)
         self._lbl(fmr, text="X format", width=LBL_W).pack(side="left")
         self.xtickfmt = tk.StringVar(value="auto")
@@ -11290,9 +11296,16 @@ class App:
         rtr = ttk.Frame(at); rtr.pack(fill="x", pady=PAD_ROW)
         self._lbl(rtr, text="Rotate X", width=LBL_W).pack(side="left")
         self.xtick_rot = tk.IntVar(value=0)
-        ttk.Spinbox(rtr, from_=0, to=90, increment=15,
-                    textvariable=self.xtick_rot, width=4,
-                    command=self._redraw).pack(side="left")
+        _xrs = ttk.Spinbox(rtr, from_=0, to=90, increment=15,
+                           textvariable=self.xtick_rot, width=4,
+                           command=self._redraw)
+        _xrs.pack(side="left")
+        # a typed value redraws on Return or on leaving the box, like the
+        # entries above; the arrows redraw through command
+        for _sb in (_tfs, _xrs):
+            _sb.bind("<Return>", lambda e: self._redraw())
+            _sb.bind("<FocusOut>", lambda e: self._redraw())
+        self._tick_spins = (_tfs, _xrs)
         self._lbl(rtr, text="deg").pack(side="left", padx=(PAD_X, 0))
         Tooltip(rtr, "Rotate the X tick labels (dense wavenumber ticks).")
         # No "Apply ticks" button: every box above redraws on Return and
@@ -11583,9 +11596,11 @@ class App:
         Tooltip(wfcb, "off = shared baseline; 2D stacked = shift each "
                       "trace up; 3D ridge = 3D mountain-range view; "
                       "3D shape = the ridges joined into one continuous "
-                      "surface you can orbit; Heat map = pressure against "
-                      "X, colored by Y. Keys 1 / 2 / 3 / 4 / 5.")
+                      "surface you can orbit. Keys 1 / 2 / 3 / 4.")
         self.wf_mode.trace_add("write", lambda *a: self._redraw())
+        # Added last so it runs first: a preset, session or settings file
+        # can carry a mode this version does not draw, which reads as off.
+        self.wf_mode.trace_add("write", lambda *a: self._wf_mode_known())
         sr = ttk.Frame(wf); sr.pack(fill="x", pady=PAD_ROW)
         self._lbl(sr, text="Offset/step", width=LBL_W).pack(side="left")
         self.wf_step = tk.StringVar(value="0.2")
@@ -13035,9 +13050,8 @@ class App:
                                    state="readonly", width=9,
                                    values=list(WF_MODES))
                 Tooltip(wfc, "Stacked & 3D mode: off (shared baseline), "
-                             "2D stacked, 3D ridge, 3D shape (one "
-                             "continuous surface) or Heat map. Keys "
-                             "1 / 2 / 3 / 4 / 5.")
+                             "2D stacked, 3D ridge, or 3D shape (one "
+                             "continuous surface). Keys 1 / 2 / 3 / 4.")
             if "lw" in vis:
                 lwe = ttk.Entry(b1, textvariable=self.lw, width=4)
                 lwe.pack(side="right")
@@ -17578,10 +17592,10 @@ class App:
         self._redraw()
 
     # ---- Compare & quality (v1.5.1) ---------------------------------------
-    # Four plot features, all off by default: a reference difference or
-    # ratio, the validity mask, the repeat spread (this section) and the
-    # Heat map mode (Stacked & 3D). The arithmetic is specops'; this block
-    # only decides which records feed it and draws the answer.
+    # Three plot features, all off by default: a reference difference or
+    # ratio, the validity mask and the repeat spread. The arithmetic is
+    # specops'; this block only decides which records feed it and draws
+    # the answer.
     CMP_TIPS = {
         "ref": ("Compare every drawn absorbance trace with one loaded trace: "
                 "None, or the reference trace. Both go through the same "
@@ -17680,7 +17694,7 @@ class App:
         mode = self.mode.get()
         insp = mode == "inspect"
         wf = self.wf_mode.get()
-        flat = insp or not (wf in WF_3D or wf == HEATMAP_MODE)
+        flat = insp or wf not in WF_3D
         is_abs = insp or self.ydata.get() == "absorbance"
         if not self.results:
             why = "Run a folder first."
@@ -17689,7 +17703,7 @@ class App:
             why = "The Thickness plot draws no spectra."
             return {"ref": why, "mask": why, "spread": why}
         if not flat:
-            why = "Not in the 3D modes or the heat map."
+            why = "Not in the 3D modes."
             out = {"ref": why, "mask": why, "spread": why}
             return out
         if not is_abs:
@@ -17864,103 +17878,6 @@ class App:
                                color=color, alpha=SPREAD_ALPHA, linewidth=0,
                                zorder=zorder)
 
-    def _is_heatmap(self):
-        return (self.wf_mode.get() == HEATMAP_MODE
-                and self.mode.get() not in ("inspect", "thickness"))
-
-    def _draw_heatmap(self, unit, cmap_name):
-        """Heat map: the shown traces on one X grid, pressure up the side,
-        the current Y channel as color."""
-        shown = self._shown()
-        if not shown:
-            return
-        chan = self.ydata.get()
-        qmap = self._qty_map(shown)
-        if qmap is not None:
-            shown = [x for x in shown if x["label"] in qmap]
-            if not shown:
-                return
-        # More than one branch on show: draw one. Compression when it has a
-        # trace with a series value, else the first branch that has one.
-        order = []
-        for x in shown:
-            b = self._branch_of(x)
-            if b not in order:
-                order.append(b)
-        one_branch = None
-        if len(order) > 1:
-            if "C" in order:
-                order.remove("C")
-                order.insert(0, "C")
-
-            def _has_p(rec):
-                try:
-                    return bool(np.isfinite(float(rec.get("pressure_val"))))
-                except (TypeError, ValueError):
-                    return False
-            one_branch = order[0]
-            for b in order:
-                if any(_has_p(x) for x in shown if self._branch_of(x) == b):
-                    one_branch = b
-                    break
-            shown = [x for x in shown if self._branch_of(x) == one_branch]
-        use_sm = chan == "absorbance" and bool(self.show_smooth.get())
-
-        def _y(rec):
-            return self._smoothed(rec) if use_sm else self._ychan(rec, chan,
-                                                                   qmap)
-        xr = None
-        if not self.autoscale.get():
-            try:
-                a, b = float(self.xmin.get()), float(self.xmax.get())
-                if a != b:
-                    xr = (a, b)
-            except (ValueError, tk.TclError):
-                xr = None
-        try:
-            px = int(self.canvas.get_tk_widget().winfo_width())
-        except Exception:
-            px = 600
-        nx = max(2, min(HEATMAP_NX_MAX, px if px > 2 else 600))
-        self._heat_nx = nx
-        xe, pe, Z = specops.heatmap_grid(shown, y_key=_y, x_unit=unit,
-                                         nx=nx, x_range=xr)
-        if Z.size == 0:
-            self.ax.text(0.5, 0.5, "No shown trace has a series value.",
-                         transform=self.ax.transAxes, ha="center",
-                         va="center", color=self._mpl_colors()[1])
-            return
-        cm = colormaps._continuous_cmap(cmap_name)
-        if self.cmap_rev.get():
-            cm = cm.reversed()
-        norm = None
-        Zm = np.ma.masked_invalid(Z)
-        if getattr(self, "yscale", None) is not None \
-                and self.yscale.get() == "log":
-            pos = Z[np.isfinite(Z) & (Z > 0)]
-            if pos.size:
-                from matplotlib.colors import LogNorm
-                norm = LogNorm(vmin=float(pos.min()), vmax=float(pos.max()))
-                Zm = np.ma.masked_where(~(np.isfinite(Z) & (Z > 0)), Z)
-        mesh = self.ax.pcolormesh(xe, pe, Zm, cmap=cm, norm=norm,
-                                  shading="flat", rasterized=True)
-        self._heat_mesh = mesh
-        _ckw = self._cbar_kwargs()
-        _ckw.pop("label", None)
-        cb = self.fig.colorbar(mesh, ax=self.ax, **_ckw)
-        self._style_colorbar(cb)
-        cb.set_label(self._ydata_label())
-        self._last_cbar = cb
-        self.ax.set_xlim(float(xe[0]), float(xe[-1]))
-        self.ax.set_ylim(float(pe[0]), float(pe[-1]))
-        if one_branch is not None:
-            self.ax.text(0.99, 0.99,
-                         "%s branch only" % {
-                             "C": "Compression", "D": "Decompression"}.get(
-                             one_branch, str(one_branch)),
-                         transform=self.ax.transAxes, ha="right", va="top",
-                         fontsize=7, color=self._mpl_colors()[1], alpha=0.8)
-
     def _analysis_columns_for(self, r, want, ref):
         """The (header, values) analysis columns of one record."""
         out = []
@@ -18049,7 +17966,7 @@ class App:
         except Exception:
             pass
 
-    def _set_limits(self, y=True):
+    def _set_limits(self):
         if self.autoscale.get():
             return
         def fv(s):
@@ -18065,7 +17982,7 @@ class App:
                                 "X min equals X max; ignoring the X limits.")
             else:
                 self.ax.set_xlim(x0, x1)
-        if y and y0 is not None and y1 is not None:
+        if y0 is not None and y1 is not None:
             if y0 == y1:
                 self._warn_once("ylim_eq", "Limits & scale",
                                 "Y min equals Y max; ignoring the Y limits.")
@@ -19117,14 +19034,24 @@ class App:
         # points is not walked nine times. It returns the position
         # matplotlib would (tests/test_perf.py holds the two side by
         # side) or None, and None is answered by matplotlib itself.
+        #
+        # A 3D axes is asked through plotfast.best_legend_offset_3d, which
+        # counts the projected data vertices in each candidate box. The
+        # camera turns without a rebuild, so on a 3D axes the key below
+        # also carries the projection: the key is placed again whenever
+        # the view changes, and only then.
         try:
             _leg_memo = {}
             _leg_find = leg._findoffset
+            _is3d = getattr(leg.parent, "name", "") == "3d"
 
             def _best(width, height, xdescent, ydescent, renderer,
-                      _find=_leg_find, _leg=leg):
+                      _find=_leg_find, _leg=leg, _3d=_is3d):
                 hit = None
-                if self.FAST_LEGEND_BEST:
+                if _3d:
+                    hit = plotfast.best_legend_offset_3d(
+                        _leg, width, height, xdescent, ydescent, renderer)
+                elif self.FAST_LEGEND_BEST:
                     hit = plotfast.best_legend_offset(
                         _leg, width, height, xdescent, ydescent, renderer)
                 if hit is None:
@@ -19140,19 +19067,34 @@ class App:
                            round(xdescent, 2), round(ydescent, 2),
                            round(_bb.x0, 1), round(_bb.y0, 1),
                            round(_bb.width, 1), round(_bb.height, 1))
+                    if _is3d:
+                        key = key + self._legend_camera_key(_leg.parent)
                 except Exception:
                     return _find(width, height, xdescent, ydescent, renderer)
                 hit = _memo.get(key)
                 if hit is None:
                     hit = _find(width, height, xdescent, ydescent, renderer)
                     # an answer worked out while the curves are thinned
-                    # for a stand-in frame is good for that frame only
-                    if not getattr(self, "_drafting", False):
+                    # for a stand-in frame, or while a coarse 3D sheet
+                    # stands in for the full one, is good for that frame
+                    if not (getattr(self, "_drafting", False)
+                            or getattr(self, "_wf3d_draft", None)
+                            is not None):
                         _memo[key] = hit
                 return hit
             leg._legend_box.set_offset(_memo_findoffset)
         except Exception:
             pass
+
+    @staticmethod
+    def _legend_camera_key(ax):
+        """What fixes where a 3D axes' data lands on screen: the projection
+        matrix the last draw used (camera, limits, zoom, box aspect), with
+        the camera angles beside it. None before the first draw."""
+        M = getattr(ax, "M", None)
+        cam = tuple(round(float(getattr(ax, k, 0.0) or 0.0), 6)
+                    for k in ("elev", "azim", "roll"))
+        return (None if M is None else np.asarray(M, float).tobytes(),) + cam
 
     def _cbar_loc(self):
         """Colorbar location: right / left / top / bottom. Legacy saved
@@ -19184,7 +19126,7 @@ class App:
             except (ValueError, tk.TclError):
                 return default
         try:
-            cb.ax.tick_params(colors=tcol,
+            cb.ax.tick_params(which="both", colors=tcol,
                               labelsize=_num(self.cbar_tick_fs, 10, int))
             cb.set_label(self.cbar_label.get(),
                          fontsize=_num(self.cbar_label_fs, 10, int),
@@ -19270,7 +19212,8 @@ class App:
             acol, tcol = self._axis_text_colors(fg)
             for s in sec.spines.values():
                 s.set_color(acol)
-            sec.tick_params(colors=tcol, labelsize=int(self.tick_fs.get()))
+            sec.tick_params(which="both", colors=tcol,
+                            labelsize=int(self.tick_fs.get()))
             if axis == "x":
                 try:
                     _rot = int(self.xtick_rot.get())
@@ -20243,16 +20186,10 @@ class App:
         # everything downstream that assumes wavelength -- the reference
         # markers, the second unit on top, the inset -- is skipped for it.
         thick = self.mode.get() == "thickness"
-        # v1.5.1 Heat map: a 2D mode of Stacked & 3D with pressure up the
-        # side, so nothing spelled in absorbance (Y limits, horizontal
-        # lines, the right axis, the inset) applies to it
-        heat = self._is_heatmap()
         if self.mode.get() == "inspect":
             self._draw_inspect(unit, lw)
         elif thick:
             self._draw_thickness(lw)
-        elif heat:
-            self._draw_heatmap(unit, cmap_name)
         else:
             self._draw_overlay(unit, cmap_name, lw, ScalarMappable, Normalize)
 
@@ -20261,8 +20198,6 @@ class App:
             _ydef = "Counts"
         elif thick:
             _ydef = self.THICK_YLABEL
-        elif heat:
-            _ydef = self._vlabel()
         else:
             _ydef = self._ydata_label()
             _rc = (self._ref_ctx() if self.ydata.get() == "absorbance"
@@ -20316,7 +20251,7 @@ class App:
             ha = float(self.hmark_alpha.get())
         except (ValueError, tk.TclError):
             ha = 1.0
-        for yp in ([] if (thick or heat) else self._hmarker_positions()):
+        for yp in ([] if thick else self._hmarker_positions()):
             self.ax.axhline(yp, color=self.hmark_color.get(), ls=hls, lw=hlw,
                             alpha=ha)
 
@@ -20324,12 +20259,10 @@ class App:
         # x-range
         self._apply_grid(self.ax, is3d=False)
         self._cosmetics_2d()
-        if heat:
-            self.ax.set_yscale("linear")     # log Y is the color norm here
-        self._set_limits(y=not heat)
+        self._set_limits()
         if self.flipx.get():
             self.ax.invert_xaxis()
-        if self.flipy.get() and not heat:
+        if self.flipy.get():
             self.ax.invert_yaxis()
 
         # top axis: wn / eV are reciprocal in wavelength, so the wavelength
@@ -20355,7 +20288,7 @@ class App:
                 self._warn_once("topaxis_fail", "Top axis",
                                 "Drawing the top axis failed: %s" % e)
 
-        if not thick and not heat:
+        if not thick:
             self._build_right_axis(unit)
             self._draw_inset()
         self._apply_tick_format()
@@ -20519,9 +20452,6 @@ class App:
             elif is3d:
                 _hint = ("3D: X=wavelength  Y=%s  Z=absorbance"
                          % self._vname().lower())
-            elif self._is_heatmap():
-                _hint = ("Heat map: X=wavelength  Y=%s  color=Y data"
-                         % self._vname().lower())
             else:
                 _hint = "2D: X=wavelength  Y=absorbance  (Z = 3D only)"
             self._lim_hint.config(text=_hint)
@@ -20602,7 +20532,8 @@ class App:
                 axins.set_ylim(ylo - pad, yhi + pad)
             fg = self._mpl_colors()[1]
             acol, tcol = self._axis_text_colors(fg)
-            axins.tick_params(labelsize=max(5, int(self.tick_fs.get()) - 3),
+            axins.tick_params(which="both",
+                              labelsize=max(5, int(self.tick_fs.get()) - 3),
                               colors=tcol)
             for sp in axins.spines.values():
                 sp.set_color(acol)
@@ -20841,7 +20772,10 @@ class App:
             self.ax.yaxis.labelpad = float(self.ylabelpad.get())
         except (ValueError, tk.TclError):
             pass
-        self.ax.tick_params(colors=tcol, labelsize=int(self.tick_fs.get()))
+        # which="both": a bare tick_params colors the major ticks only, and
+        # black minor ticks vanish on a dark theme
+        self.ax.tick_params(which="both", colors=tcol,
+                            labelsize=int(self.tick_fs.get()))
         try:
             slw = float(self.spine_lw.get())
         except (ValueError, tk.TclError):
@@ -21808,7 +21742,8 @@ class App:
         self.ax.set_zlabel(self.zlabel_v.get() or zdef,
                           fontsize=int(self.label_fs.get()), color=tcol,
                           labelpad=_lp(self.lblpad3d_z, 10.0))
-        self.ax.tick_params(labelsize=int(self.tick_fs.get()), colors=tcol)
+        self.ax.tick_params(which="both", labelsize=int(self.tick_fs.get()),
+                            colors=tcol)
         # 3D axis lines (best-effort) follow the axis color
         try:
             for _axis in (self.ax.xaxis, self.ax.yaxis, self.ax.zaxis):
@@ -22040,15 +21975,9 @@ class App:
                                 r["pressure_val"], self._branch_of(r), r))
             h, l = self._ordered_legend(entries)
             h = self._legend_handles(h)
+            # 'best' stays 'best': _style_legend answers it from the
+            # projected data and places the key again when the view moves
             loc = self.legend_loc.get()
-            if loc == "best":
-                # 'best' re-places the key on EVERY draw pass: it scores
-                # each candidate corner against every path in the axes.
-                # A 3D shape is thousands of surface polygons, and an
-                # orbit redraws them per frame, so the search ran per
-                # frame as well. The 3D key takes a fixed corner. An
-                # explicit choice from the Location control is kept.
-                loc = "upper right"
             kw = {"fontsize": int(self.legend_fs.get()),
                   "ncol": int(self.legend_cols.get())}
             ttl = self.legend_title.get().strip()
@@ -22226,7 +22155,8 @@ class App:
             _acol, _tcol = self._axis_text_colors(_fg)
             ax2.yaxis.label.set_color(_tcol)
             ax2.yaxis.label.set_size(int(self.label_fs.get()))
-            ax2.tick_params(colors=_tcol, labelsize=int(self.tick_fs.get()))
+            ax2.tick_params(which="both", colors=_tcol,
+                            labelsize=int(self.tick_fs.get()))
             for _sp in ax2.spines.values():
                 _sp.set_color(_acol)
             h2, l2 = ax2.get_legend_handles_labels()
@@ -24866,8 +24796,7 @@ class App:
         toks = {"tab": self._tab_name(), "mode": self.mode.get(),
                 "wf": ("2Dstacked" if wf == "2D stacked" else
                        "3Dridge" if wf == "3D ridge" else
-                       "3Dshape" if wf == "3D shape" else
-                       "heatmap" if wf == HEATMAP_MODE else "overlay"),
+                       "3Dshape" if wf == "3D shape" else "overlay"),
                 "preset": self.fig_preset.get(), "cmap": self.cmap.get(),
                 "date": _dt.date.today().isoformat()}
         out = tpl

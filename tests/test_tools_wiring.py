@@ -7,8 +7,7 @@
     to the folder notes and changes no trace's pressure;
   * Export note, the repeat-spread label, the disabled-state reason and
     the mask tooltip use the program's real words;
-  * Valid and N_repeats are written as whole numbers;
-  * the heat map draws the first branch with a series value.
+  * Valid and N_repeats are written as whole numbers.
 """
 import csv
 import os
@@ -189,27 +188,6 @@ def test_valid_and_n_repeats_are_whole_numbers(a, tmp_path):
     # the float columns are untouched
     im = head.index("Absorbance_mean")
     assert all("." in r[im] or "e" in r[im] for r in rows)
-
-
-def test_heat_map_falls_back_to_a_branch_with_pressure(a):
-    c1, c2 = _rec("H 1.00 GPa", 1.0, tag="C"), _rec("H 2.00 GPa", 2.0,
-                                                    tag="C")
-    d1, d2 = _rec("H 1.50 GPa [D]", 1.5, tag="D"), _rec("H 2.50 GPa [D]",
-                                                        2.5, tag="D")
-    for r in (c1, c2):
-        r["pressure_val"] = float("nan")
-    _load(a, [c1, c2, d1, d2])
-    for lab in ("H 1.50 GPa [D]", "H 2.50 GPa [D]"):
-        if lab in a.dvars:
-            a.dvars[lab].set(True)
-    a.wf_mode.set(app.HEATMAP_MODE)
-    quiesce(a)
-    a._redraw_now()
-    quiesce(a)
-    txt = [t.get_text() for t in a.ax.texts]
-    assert "Decompression branch only" in txt
-    assert "No shown trace has a series value." not in txt
-    assert a._heat_mesh is not None
 
 
 def test_new_controls_survive_a_theme_switch(a):

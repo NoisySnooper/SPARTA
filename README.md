@@ -26,8 +26,8 @@ from diamond-anvil-cell experiments. Developed for NSLS-II beamline 22-IR-1
 - Plots overlay, inspect-one-trace, thickness, 2D stacked, 3D ridge and a
   continuous 3D shape surface. The 3D surface exports as a watertight STL.
 - Compares every trace with a reference (difference or ratio), shades the
-  wavelengths where the absorbance cannot be trusted, draws the spread of
-  repeated scans, and maps a pressure series as a heat map.
+  wavelengths where the absorbance cannot be trusted, and draws the spread
+  of repeated scans.
 - Fits Gaussian, Lorentzian or pseudo-Voigt bands with a baseline and
   1-sigma uncertainties, one trace or a whole pressure series (Tools >
   Band fit, Ctrl+B). Turns a ruby R1 line into a pressure on four
@@ -130,7 +130,7 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
 | `bandfit_panel.py` | the Band fit window |
 | `pressure.py` | ruby pressure scales and the thermal correction |
 | `pressure_dialog.py` | the Pressure calculator window |
-| `specops.py` | reference difference and ratio, validity mask, repeat statistics, heat map grid |
+| `specops.py` | reference difference and ratio, validity mask, repeat statistics |
 | `plotfast.py` | fast-redraw helpers: thinned drag frames, blit layer, legend placement |
 | `notes_store.py` | the folder notes file, `SPARTA_notes.txt` |
 | `cli.py` | the command line: reduce, export, figure |
@@ -152,11 +152,12 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
 - **v1.5.1**: band fitting (Tools > Band fit, Ctrl+B) and a ruby pressure
   calculator (Tools > Pressure calculator, Ctrl+P); Compare and quality:
   difference and ratio to a reference, unreliable-region shading, the
-  repeat spread band; a Heat map mode (key 5); optional analysis columns in
-  the Export dialog; a command line (`cli.py reduce|export|figure`); folder
-  notes with a run record, copied by exports; a Simple view switch and a
-  "?" on every section header; a skipped-files banner in place of the
-  warning box; faster slider drags, wheel and pan; a start-up card; the
+  repeat spread band; optional analysis columns in the Export dialog; a
+  command line (`cli.py reduce|export|figure`); folder notes with a run
+  record, copied by exports; a Simple view switch and a "?" on every
+  section header; a skipped-files banner in place of the warning box;
+  faster slider drags, wheel and pan; a start-up card; minor ticks show on
+  dark themes; the 3D key follows Location 'best' as the camera turns; the
   settings file is now `.sparta_settings.json`, copied once from the old
   name.
 - **v1.5.0**: one defringe pipeline, from Matthew R. Diamond's program, for

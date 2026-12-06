@@ -30,10 +30,9 @@ PLOT > STACKED & 3D
   Auto separation    gap set from the data                 on
   Label each ridge   series value at each ridge            on
 
-  Mode is off, 2D stacked, 3D ridge, 3D shape or Heat map. Keys 1 to
-  5 pick them in that order. 3D shape joins the ridges into one
-  continuous surface. Heat map colors by the Y axis channel, with the
-  series value up the side.
+  Mode is off, 2D stacked, 3D ridge or 3D shape. Keys 1 to 4 pick
+  them in that order. 3D shape joins the ridges into one continuous
+  surface.
 
 
 PLOT > 2D PLOT OPTIONS

@@ -1,4 +1,4 @@
-"""The plot features of DATA > COMPARE & QUALITY and Heat map.
+"""The plot features of DATA > COMPARE & QUALITY.
 
   * defaults: no extra artist, the trace lines carry the plain channel, and
     a CSV is the bytes engine writes;
@@ -6,8 +6,6 @@
     the Y label, the quiet fall-back when the reference goes away;
   * the validity mask: which record, the legend entries, the majority rule;
   * the repeat spread: the band is the drawn curve plus and minus the SD;
-  * the heat map: the mesh is specops.heatmap_grid, the colorbar label,
-    the compression-only note, key 5;
   * every control round-trips through a preset and a session tab;
   * the analysis columns appear only when asked and hold specops' values;
   * the disabled states.
@@ -107,8 +105,6 @@ def test_defaults_are_off_and_registered(a):
                  ("mask_on", False), ("spread_on", False)):
         assert k in reg
         assert a._defaults[k] == d
-    assert app.WF_MODES[-1] == app.HEATMAP_MODE
-    assert a.root.bind("<Key-5>")
     assert a._section_cat[app.CMP_SECTION] == "Data"
 
 
@@ -301,45 +297,10 @@ def test_spread_disabled_states(a, three):
     assert "retakes" in a._cmp_tips["spread"].text
 
 
-# ------------------------------------------------------------- heat map ----
-def test_heat_map_is_the_specops_grid(a, three):
-    a.wf_mode.set(app.HEATMAP_MODE)
-    _draw(a)
-    from matplotlib.collections import QuadMesh
-    meshes = [c for c in a.ax.collections if isinstance(c, QuadMesh)]
-    assert len(meshes) == 1
-    px = a.canvas.get_tk_widget().winfo_width()
-    nx = a._heat_nx
-    assert nx == (min(app.HEATMAP_NX_MAX, px) if px > 2 else 600)
-    xe, pe, Z = specops.heatmap_grid(three, x_unit="wl", nx=nx)
-    got = np.ma.filled(meshes[0].get_array(), np.nan).reshape(Z.shape)
-    assert np.allclose(got, Z, equal_nan=True), nx
-    assert meshes[0].get_rasterized()
-    assert a._last_cbar.ax.get_ylabel() == a._ydata_label()
-    assert a.ax.get_ylabel() == a._vlabel()
-
-
-def test_heat_map_compression_only_note(a):
-    recs = [_rec("Q 1.00 GPa", 1.0, tag="C"), _rec("Q 2.00 GPa", 2.0),
-            _rec("Q 1.50 GPa [D]", 1.5, tag="D")]
-    _load(a, recs)
-    _reset(a)
-    a.dvars["Q 1.50 GPa [D]"].set(True)
-    a.wf_mode.set(app.HEATMAP_MODE)
-    try:
-        _draw(a)
-        assert "Compression branch only" in [t.get_text()
-                                             for t in a.ax.texts]
-        assert a._heat_mesh.get_array().size // \
-            max(1, a._heat_mesh.get_coordinates().shape[1] - 1) == 2
-    finally:
-        _reset(a)
-
-
 # ------------------------------------------------------- round trips -------
 def test_controls_round_trip_preset_and_session(a, three):
     data = {"cmp_ref": three[1]["label"], "cmp_kind": "ratio",
-            "mask_on": True, "spread_on": True, "wf_mode": app.HEATMAP_MODE}
+            "mask_on": True, "spread_on": True, "wf_mode": "2D stacked"}
     a._apply_preset_data(dict(data))
     snap = {k: v.get() for k, v in a._preset_registry().items()}
     for k, v in data.items():

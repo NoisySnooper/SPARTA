@@ -404,3 +404,76 @@ def test_3d_shape_mode_surface_detail_the_stl_gate_and_the_colormap_arrows(a):
     row = a._cmap_prev_btn.master
     classes = [w.winfo_class() for w in row.winfo_children()]
     assert classes.count("TButton") == 2 and "TCombobox" in classes, classes
+
+
+# ------------------------------------------------------------- 3D key ------
+def test_3d_key_keeps_location_best_and_follows_the_camera(a, monkeypatch):
+    """Location 'best' in 3D ridge and 3D shape is a real loc='best' key,
+    placed from the projected data: placed again when the camera turns,
+    not rescored when nothing moved. An explicit choice stays put."""
+    import plotfast
+    _load_series(a, [1.0, 2.0, 3.0, 4.0])
+    calls = []
+    real = plotfast.best_legend_offset_3d
+
+    def spy(*args, **kw):
+        calls.append(1)
+        return real(*args, **kw)
+    monkeypatch.setattr(plotfast, "best_legend_offset_3d", spy)
+    was = (a.wf_mode.get(), a.legend_loc.get(), a.legend_on.get(),
+           a.legend_direct.get())
+    try:
+        a.legend_on.set(True)
+        a.legend_direct.set(False)
+        for mode in ("3D ridge", "3D shape"):
+            a.wf_mode.set(mode)
+            a.legend_loc.set("best")
+            quiesce(a)
+            a._redraw_now()
+            quiesce(a)
+            a.canvas.draw()
+            leg = a.ax.get_legend()
+            assert leg is not None, mode
+            assert leg._loc == 0, (mode, leg._loc)    # 'best', as shown
+            n = len(calls)
+            assert n >= 1, mode
+            a.canvas.draw()
+            assert len(calls) == n, "%s: rescored with nothing moved" % mode
+            a.ax.view_init(elev=a.ax.elev, azim=a.ax.azim + 90.0)
+            a.canvas.draw()
+            assert len(calls) > n, "%s: the turned view was not scored" % mode
+            a.legend_loc.set("upper left")
+            quiesce(a)
+            a._redraw_now()
+            quiesce(a)
+            a.canvas.draw()
+            assert a.ax.get_legend()._loc == 2, mode   # 'upper left'
+    finally:
+        a.wf_mode.set(was[0])
+        a.legend_loc.set(was[1])
+        a.legend_on.set(was[2])
+        a.legend_direct.set(was[3])
+        quiesce(a)
+
+
+def test_an_unknown_stacked_mode_from_a_file_reads_as_off(a, monkeypatch):
+    """A preset, a session or a settings file written by another version
+    can carry a Stacked & 3D mode this one does not draw. It loads without
+    a fault and the mode reads off."""
+    faults = []
+    monkeypatch.setattr(a, "_log_fault", lambda *x, **k: faults.append(x))
+    was = a.wf_mode.get()
+    try:
+        for load in (a._apply_preset_data, a._apply_session_snapshot):
+            a.wf_mode.set("3D ridge")
+            load({"wf_mode": "Not a mode"})
+            assert a.wf_mode.get() == "off", load.__name__
+        a.wf_mode.set("Not a mode")
+        assert a.wf_mode.get() == "off"
+        for m in app.WF_MODES:
+            a.wf_mode.set(m)
+            assert a.wf_mode.get() == m
+        assert not faults, faults
+    finally:
+        a.wf_mode.set(was)
+        quiesce(a)
