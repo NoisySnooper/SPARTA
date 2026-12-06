@@ -98,7 +98,7 @@
       "file": "41_recipes_analysis.md",
       "title_line": "RECIPES: ANALYSIS AND FIGURES",
       "gate": "exempt",
-      "notes": "Remove fringes, measure thickness, smooth, make a waterfall, compare with a reference, shade unreliable regions, show the repeat spread, fit bands, convert a ruby line to pressure."
+      "notes": "Remove fringes, measure thickness, smooth, make a waterfall, compare with a reference, shade unreliable regions, show the repeat spread, fit bands, convert a gauge reading (ruby, Sm:YAG, Sm:SrB4O7, diamond Raman) to pressure."
     },
     {
       "view": "Naming system",

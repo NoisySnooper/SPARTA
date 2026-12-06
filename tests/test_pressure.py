@@ -243,3 +243,368 @@ def test_pressure_line_without_temperature():
                                                "scale_label": "X",
                                                "temperature_K": None})
     assert s == "Ruby pressure: R1 696.000 nm, X, P = 5.00 +/- 0.10 GPa"
+
+
+# ------------------------------------------------- the other gauges ---
+# Each expected value is the GSECARS calculator's own expression, written
+# out here so a slip in pressure.py cannot hide behind a shared formula.
+def _page_smyag(scale, sm, sm0):
+    if scale == "hess1992_y1":
+        return ((10000000 / sm) - (10000000 / sm0)) * -0.12204
+    if scale == "trots2013_y1":
+        rat = (sm / sm0) ** -4.43
+        return (-471.763 * rat) + 471.763
+    rat = (sm / sm0) ** -15.38
+    return -167.6349 * (rat - 1)
+
+
+def _page_borate(scale, bor, bor0):
+    c1, c2, c3 = {"rashchenko2015": (4.20, 0.02, 0.036),
+                  "jing2013_nonhydro": (3.953, 0.0044, 0.012),
+                  "datchi1997": (4.032, 0.00929, 0.0232)}[scale]
+    dellam = bor - bor0
+    return dellam * c1 * ((1 + (c2 * dellam)) / (1 + (c3 * dellam)))
+
+
+def _page_edge(dia, dia0):
+    diK, diKp = 547, 3.75
+    return (diK * (dia - dia0) / dia0) * (1 + 0.5 * (diKp - 1)
+                                          * (dia - dia0) / dia0)
+
+
+def _page_raman(diaP, dia0):
+    a, b = -0.00275, 2.61
+    c = dia0 - diaP
+    D = b * b - (4 * a * c)
+    return (-b + D ** 0.5) / (2 * a)
+
+
+NEW_CASES = [
+    ("smyag", "trots2013_y1", [618.2, 620.0, 625.5, 640.0, 660.0], 617.77),
+    ("smyag", "trots2013_y2", [618.0, 619.4, 626.0, 645.0], 617.9),
+    ("smyag", "hess1992_y1", [617.9, 619.0, 624.0, 633.3], 617.77),
+    ("smborate", "rashchenko2015", [685.9, 688.0, 695.2, 710.0, 730.0],
+     685.51),
+    ("smborate", "jing2013_nonhydro", [686.0, 690.0, 700.0, 712.5],
+     685.41),
+    ("smborate", "datchi1997", [685.7, 689.3, 701.0, 715.0], 685.51),
+    ("diamond_edge", "akahama2006", [1340.0, 1400.0, 1500.0, 1700.0,
+                                     1900.0], 1334.0),
+    ("diamond_raman", "dubrovinskaia2010", [1335.0, 1360.0, 1420.0,
+                                            1600.0, 1850.0], 1333.0),
+]
+
+
+def _page(gauge, scale, x, x0):
+    if gauge == "smyag":
+        return _page_smyag(scale, x, x0)
+    if gauge == "smborate":
+        return _page_borate(scale, x, x0)
+    if gauge == "diamond_edge":
+        return _page_edge(x, x0)
+    return _page_raman(x, x0)
+
+
+@pytest.mark.parametrize("gauge,scale,xs,x0", NEW_CASES)
+def test_new_scales_match_the_page(gauge, scale, xs, x0):
+    for x in xs:
+        want = _page(gauge, scale, x, x0)
+        p, _s, prov = P.pressure_from_gauge(gauge, x, 0.0, x0, scale)
+        assert p == pytest.approx(want, rel=1e-9, abs=1e-12), x
+        assert prov["gauge"] == gauge and prov["scale"] == scale
+        assert prov["position"] == x and prov["position0"] == x0
+
+
+def test_new_scales_literal_numbers():
+    # rounded values, so a changed constant cannot hide behind the formula
+    def pg(*a):
+        return P.pressure_from_gauge(*a)[0]
+    assert pg("smyag", 620.0, 0, 617.77) == pytest.approx(7.47, abs=0.01)
+    assert pg("smborate", 695.2, 0, 685.51) == pytest.approx(36.02, abs=0.01)
+    assert pg("diamond_edge", 1500.0, 0, 1334.0) == pytest.approx(
+        79.71, abs=0.01)
+    assert pg("diamond_raman", 1420.0, 0, 1333.0) == pytest.approx(
+        34.59, abs=0.01)
+
+
+@pytest.mark.parametrize("gauge,scale,xs,x0", NEW_CASES)
+def test_gauge_position_round_trip(gauge, scale, xs, x0):
+    for p in (-0.5, 0.0, 0.3, 5.0, 40.0, 120.0):
+        x = P.gauge_position(gauge, p, x0, scale)
+        assert P.pressure_from_gauge(gauge, x, 0.0, x0, scale)[0] == \
+            pytest.approx(p, abs=1e-8)
+
+
+@pytest.mark.parametrize("scale", P.scale_keys())
+def test_gauge_position_ruby_delegates(scale):
+    assert P.gauge_position("ruby", 30.0, L0, scale) == \
+        P.ruby_wavelength(30.0, L0, scale)
+
+
+@pytest.mark.parametrize("gauge,scale,xs,x0", NEW_CASES)
+def test_new_scale_sigma_matches_central_difference(gauge, scale, xs, x0):
+    sx, sx0 = (0.05, 0.02) if P.GAUGES[gauge]["unit"] == "nm" else (1.5, 0.7)
+    for x in xs:
+        _p, sig, prov = P.pressure_from_gauge(gauge, x, sx, x0, scale,
+                                              sigma_position0=sx0)
+        h = 1e-5 * x
+        dx = (_page(gauge, scale, x + h, x0)
+              - _page(gauge, scale, x - h, x0)) / (2 * h)
+        dx0 = (_page(gauge, scale, x, x0 + h)
+               - _page(gauge, scale, x, x0 - h)) / (2 * h)
+        assert sig == pytest.approx(math.hypot(dx * sx, dx0 * sx0),
+                                    rel=1e-5)
+        assert prov["sigma_wavelength_GPa"] == sig
+        assert prov["sigma_scale_GPa"] is None
+        assert prov["scale_sigma_included"] is False
+
+
+def test_dubrovinskaia_no_real_root():
+    # nu - nu0 above b^2 / (-4a) = 619.28 cm-1 has no pressure
+    p, _s, _prov = P.pressure_from_gauge("diamond_raman", 1333.0 + 619.0)
+    assert p > 400
+    with pytest.raises(ValueError) as ei:
+        P.pressure_from_gauge("diamond_raman", 1333.0 + 620.0)
+    assert "beyond the top of this scale" in str(ei.value)
+
+
+def test_new_gauges_refuse_temperature():
+    for g in ("smyag", "smborate", "diamond_edge", "diamond_raman"):
+        x = P.gauge_position(g, 10.0)
+        with pytest.raises(ValueError):
+            P.pressure_from_gauge(g, x, temperature_K=300.0)
+        with pytest.raises(ValueError):
+            P.pressure_from_gauge(g, x, temp_method="gsecars")
+
+
+def test_generic_provenance_every_gauge():
+    keys = ("gauge", "gauge_label", "unit", "position", "sigma_position",
+            "position0", "sigma_position0", "method", "scale",
+            "scale_label", "scale_citation", "scale_doi", "pressure_GPa",
+            "sigma_GPa", "sigma_wavelength_GPa", "sigma_scale_GPa",
+            "scale_sigma_included", "p_max_GPa", "above_calibrated_range",
+            "temperature_K", "temperature_shift_nm")
+    for g in P.gauge_keys():
+        x = P.gauge_position(g, 20.0)
+        p, s, prov = P.pressure_from_gauge(g, x, 0.01)
+        for k in keys:
+            assert k in prov, (g, k)
+        assert prov["pressure_GPa"] == p and prov["sigma_GPa"] == s
+        assert prov["position0"] == P.GAUGES[g]["position0"]
+        assert prov["scale"] == P.gauge_default_scale(g)
+    # ruby keeps every pressure_from_r1 key
+    _p, _s, prov = P.pressure_from_gauge("ruby", 705.0, 0.03, L0)
+    _p2, _s2, prov_r1 = P.pressure_from_r1(705.0, 0.03, L0)
+    for k, v in prov_r1.items():
+        assert prov[k] == v, k
+    assert prov["unit"] == "nm" and prov["gauge"] == "ruby"
+
+
+def test_above_range_flag_new_scales():
+    p, _s, prov = P.pressure_from_gauge(
+        "diamond_edge", P.gauge_position("diamond_edge", 320.0))
+    assert prov["above_calibrated_range"] and prov["p_max_GPa"] == 310.0
+    _p, _s, prov = P.pressure_from_gauge(
+        "diamond_raman", P.gauge_position("diamond_raman", 100.0))
+    assert not prov["above_calibrated_range"] and prov["p_max_GPa"] == 270.0
+    _p, _s, prov = P.pressure_from_gauge(
+        "smyag", P.gauge_position("smyag", 100.0))
+    assert prov["p_max_GPa"] is None and not prov["above_calibrated_range"]
+
+
+def test_gauge_registry_sanity():
+    assert P.gauge_keys() == ["ruby", "smyag", "smborate", "diamond_edge",
+                              "diamond_raman"]
+    assert set(P.gauge_keys()) == set(P.GAUGES)
+    labels = [P.gauge_label(g) for g in P.gauge_keys()]
+    assert len(set(labels)) == len(labels)
+    assert P.gauge_scales("ruby") == P.scale_keys()
+    assert P.gauge_default_scale("ruby") == "ruby2020"
+    assert P.gauge_default_scale("smyag") == "trots2013_y1"
+    assert P.gauge_default_scale("smborate") == "rashchenko2015"
+    want0 = {"ruby": 694.25, "smyag": 617.77, "smborate": 685.51,
+             "diamond_edge": 1334.0, "diamond_raman": 1333.0}
+    seen = set()
+    for g in P.gauge_keys():
+        G = P.GAUGES[g]
+        assert G["position0"] == want0[g]
+        assert G["unit"] == ("cm-1" if g.startswith("diamond") else "nm")
+        assert P.gauge_default_scale(g) in P.gauge_scales(g)
+        slabels = [P.gauge_scale_label(g, k) for k in P.gauge_scales(g)]
+        assert len(set(slabels)) == len(slabels)
+        for k in P.gauge_scales(g):
+            assert k not in seen
+            seen.add(k)
+            s = P.SCALES[k] if g == "ruby" else P.GAUGE_SCALES[k]
+            assert s["doi"].startswith("10.") and s["citation"]
+    assert set(P.GAUGE_SCALES) == seen - set(P.SCALES)
+    with pytest.raises(ValueError):
+        P.pressure_from_gauge("nope", 700.0)
+    with pytest.raises(ValueError):
+        P.pressure_from_gauge("smyag", 620.0, scale="ruby2020")
+    assert P.GAUGE_SCALES["akahama2006"]["coeffs"] == (547.0, 3.75)
+    assert P.GAUGE_SCALES["dubrovinskaia2010"]["coeffs"] == (-0.00275, 2.61)
+    assert P.temp_method_keys() == ["ragan1992", "gsecars"]
+    assert P.temp_method_label("ragan1992") == "Ragan et al. 1992"
+    assert P.temp_method_label("gsecars") == "Rekhi et al. 1999 (GSECARS)"
+    assert P.TEMP_METHODS["gsecars"]["doi"] == "10.1068/htrt161"
+
+
+# ------------------------------------- GSECARS ruby temperature method ---
+def _page_ruby(cond, lam, lam0, temp, reftemp):
+    """rubycalc() of the GSECARS page, line for line."""
+    k, l, m = 0.46299, 0.0060823, 0.0000010264
+    B, A = {"dewaele": (9.61, 1920), "hydro": (7.665, 1904),
+            "nonhydro": (5, 1904)}[cond]
+    Acorr = A + (k * (temp - reftemp))
+    lam0corr = lam0 + (l * (temp - reftemp)) + (m * ((temp - reftemp)
+                                                     * (temp - reftemp)))
+    if temp <= 80:
+        lam0corr = lam0
+        Acorr = A
+        lam = lam + 0.92
+    if (temp > 80) and (temp < 298):
+        lam0corr = lam0
+        Acorr = A
+        deltaT = temp - 298
+        corr3 = (deltaT ** 3) * -0.0000000337
+        corr2 = (deltaT ** 2) * 0.0000046231
+        corr1 = deltaT * 0.0068259498
+        lam = lam + 0.00003547 - corr1 - corr2 - corr3
+    rat = (lam / lam0corr) ** B
+    return (Acorr / B) * rat - (Acorr / B)
+
+
+_CONDS = {"dewaele2008": "dewaele", "mao1986_hydro": "hydro",
+          "mao1978_nonhydro": "nonhydro"}
+
+
+@pytest.mark.parametrize("scale", sorted(_CONDS))
+@pytest.mark.parametrize("T,tref", [(60, 298), (80, 298), (150, 298),
+                                    (297.9, 298), (298, 298), (350, 298),
+                                    (500, 298), (400, 320)])
+def test_gsecars_matches_the_page(scale, T, tref):
+    for lam in (695.0, 702.4, 715.0, 731.8):
+        want = _page_ruby(_CONDS[scale], lam, L0, T, tref)
+        p, _s, prov = P.pressure_from_r1(lam, 0.0, L0, scale,
+                                         temperature_K=T, t_ref_K=tref,
+                                         temp_method="gsecars")
+        assert p == pytest.approx(want, rel=1e-9, abs=1e-12), lam
+        assert prov["temp_method"] == "gsecars"
+        assert prov["temperature_doi"] == "10.1068/htrt161"
+        assert "Rekhi" in prov["temperature_citation"]
+        # the same through the general entry point
+        p2 = P.pressure_from_gauge("ruby", lam, 0.0, L0, scale, T, tref,
+                                   "gsecars")[0]
+        assert p2 == p
+
+
+def test_gsecars_branches_and_provenance():
+    k = dict(scale="dewaele2008", temp_method="gsecars")
+    _p, _s, lo = P.pressure_from_r1(700.0, 0.0, L0, temperature_K=60, **k)
+    assert lo["gsecars_branch"] == "low"
+    assert lo["lambda_corrected_nm"] == pytest.approx(700.92)
+    assert lo["temperature_shift_nm"] == pytest.approx(-0.92)
+    assert lo["A_GPa_used"] == 1920.0 and lo["lambda0_used_nm"] == L0
+    _p, _s, po = P.pressure_from_r1(700.0, 0.0, L0, temperature_K=150,
+                                    **k)
+    d = 150 - 298
+    add = 0.00003547 - 0.0068259498 * d - 0.0000046231 * d * d \
+        + 0.0000000337 * d ** 3
+    assert po["gsecars_branch"] == "poly"
+    assert po["temperature_shift_nm"] == pytest.approx(-add, rel=1e-9)
+    assert po["t_ref_ignored"] is False
+    _p, _s, po2 = P.pressure_from_r1(700.0, 0.0, L0, temperature_K=150,
+                                     t_ref_K=290, **k)
+    assert po2["t_ref_ignored"] is True
+    assert po2["pressure_GPa"] == po["pressure_GPa"]
+    _p, _s, rk = P.pressure_from_r1(700.0, 0.0, L0, temperature_K=400,
+                                    t_ref_K=320, **k)
+    assert rk["gsecars_branch"] == "rekhi"
+    assert rk["temperature_shift_nm"] is None
+    assert rk["A_GPa_used"] == pytest.approx(1920 + 0.46299 * 80)
+    assert rk["lambda0_used_nm"] == pytest.approx(
+        L0 + 0.0060823 * 80 + 0.0000010264 * 6400)
+    assert rk["lambda_corrected_nm"] == 700.0
+    assert rk["t_ref_ignored"] is False
+    assert rk["scale_sigma_included"] is False
+
+
+def test_gsecars_ruby2020():
+    # above 298 K the A and l0 correction needs a Mao-type scale
+    with pytest.raises(ValueError) as ei:
+        P.pressure_from_r1(705.0, 0.0, L0, "ruby2020", temperature_K=350,
+                           temp_method="gsecars")
+    assert "Dewaele or Mao" in str(ei.value)
+    with pytest.raises(ValueError):
+        P.pressure_from_gauge("ruby", 705.0, 0.0, L0, "ruby2020", 400, 320,
+                              "gsecars")
+    # below 298 K only the line moves, so Ruby2020 works
+    p, _s, prov = P.pressure_from_r1(705.0, 0.0, L0, "ruby2020",
+                                     temperature_K=60,
+                                     temp_method="gsecars")
+    assert p == pytest.approx(P.ruby_pressure(705.92, L0, "ruby2020"),
+                              rel=1e-12)
+    # at T = T_ref = 298 nothing is corrected
+    p, _s, prov = P.pressure_from_r1(705.0, 0.0, L0, "ruby2020",
+                                     temperature_K=298,
+                                     temp_method="gsecars")
+    assert p == pytest.approx(P.ruby_pressure(705.0, L0, "ruby2020"),
+                              rel=1e-12)
+
+
+@pytest.mark.parametrize("T,tref", [(60, 298), (150, 298), (450, 298),
+                                    (400, 320)])
+def test_gsecars_sigma_central_difference(T, tref):
+    lam, sl, sl0 = 712.0, 0.05, 0.02
+    _p, sig, prov = P.pressure_from_r1(lam, sl, L0, "mao1986_hydro", T,
+                                       tref, sl0, temp_method="gsecars")
+    h = 1e-6
+    dl = (_page_ruby("hydro", lam + h, L0, T, tref)
+          - _page_ruby("hydro", lam - h, L0, T, tref)) / (2 * h)
+    dl0 = (_page_ruby("hydro", lam, L0 + h, T, tref)
+           - _page_ruby("hydro", lam, L0 - h, T, tref)) / (2 * h)
+    assert sig == pytest.approx(math.hypot(dl * sl, dl0 * sl0), rel=1e-5)
+    assert prov["sigma_scale_GPa"] is None
+
+
+def test_ragan_default_unchanged_by_temp_method():
+    for args, kw in (((705.0, 0.03, L0), {}),
+                     ((724.13, 0.05, L0, "dewaele2008"), {}),
+                     ((712.0, 0.02, L0), {"temperature_K": 450.0}),
+                     ((712.0, 0.02, L0, "mao1986_hydro"),
+                      {"temperature_K": 120.0, "t_ref_K": 300.0})):
+        a = P.pressure_from_r1(*args, **kw)
+        b = P.pressure_from_r1(*args, temp_method="ragan1992", **kw)
+        assert a[0] == b[0] and a[1] == b[1]
+        assert a[2]["temp_method"] == "ragan1992"
+        assert a[2]["temperature_shift_nm"] == b[2]["temperature_shift_nm"]
+    # the hand-worked number from test_worked_values_from_the_equations
+    assert P.pressure_from_r1(724.13, 0.0, L0)[0] == pytest.approx(
+        99.985, abs=0.01)
+    with pytest.raises(ValueError):
+        P.pressure_from_r1(705.0, 0.0, L0, temperature_K=300,
+                           temp_method="nope")
+
+
+def test_pressure_line_other_gauges():
+    s = app.App._pressure_note_line(1.234, 0.05, {
+        "gauge": "smyag", "gauge_short": "Sm:YAG", "position_word": "line",
+        "unit": "nm", "position": 618.2,
+        "scale_label": "Trots et al. 2013, Y1 band", "temperature_K": None})
+    assert s == ("Sm:YAG pressure: line 618.200 nm, Trots et al. 2013, Y1 "
+                 "band, P = 1.23 +/- 0.05 GPa")
+    _p, _s, prov = P.pressure_from_gauge("diamond_edge", 1400.0)
+    s = app.App._pressure_note_line(12.0, 0.1, prov)
+    assert s == ("Diamond anvil Raman edge pressure: edge 1400.0 cm-1, "
+                 "Akahama and Kawamura 2006, P = 12.00 +/- 0.10 GPa")
+    # ruby with the GSECARS method names it after the temperature
+    p, sg, prov = P.pressure_from_r1(705.0, 0.03, L0, "dewaele2008", 350,
+                                     temp_method="gsecars")
+    s = app.App._pressure_note_line(5.0, 0.1, prov)
+    assert s == ("Ruby pressure: R1 705.000 nm, Dewaele et al. 2008, T 350 "
+                 "K, Rekhi et al. 1999 (GSECARS), P = 5.00 +/- 0.10 GPa")
+    # and not without a temperature
+    _p, _s, prov = P.pressure_from_r1(705.0, 0.03, L0,
+                                      temp_method="gsecars")
+    assert "GSECARS" not in app.App._pressure_note_line(5.0, 0.1, prov)

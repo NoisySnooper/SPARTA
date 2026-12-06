@@ -106,14 +106,23 @@ FIT ABSORPTION BANDS
      cm-1; Unit sets only the plot and the typed values.
 
 
-CONVERT A RUBY LINE TO PRESSURE
+CONVERT A GAUGE READING TO PRESSURE
 
   1. Press Ctrl+P, or Tools > 'Pressure calculator...'.
-  2. Type the R1 wavelength in nm and its 'Uncertainty (1σ)'.
-  3. Set 'Zero-pressure R1' to your own ruby at ambient pressure.
-  4. Type Temperature in K (15 to 600) only when the zero-pressure
-     line was not measured at the sample's temperature.
-  5. Pick the Scale. Ruby2020 (Shen et al. 2020) is the default.
-  6. Read P = x +/- y GPa under Result. Copy (Alt+C) copies it.
-  7. 'Add to notes' (Alt+A or Enter) copies 'P +/- sigma GPa', adds
+  2. Pick the Gauge: Ruby R1, Sm:YAG, Sm:SrB4O7 (lines in nm), the
+     diamond anvil Raman edge or the Raman peak of a diamond in the
+     chamber (cm-1). Each gauge keeps its own fields.
+  3. Type the measured position and its 'Uncertainty (1σ)'.
+  4. Set the zero-pressure row to your own sample at ambient pressure.
+  5. Ruby only: type the sample temperature after 'at' when the
+     zero-pressure line was measured at another temperature, and that
+     temperature on the zero-pressure row (298 K by default).
+     T correction picks Ragan et al. 1992 (15 to 600 K, any scale) or
+     Rekhi et al. 1999 as GSECARS applies it (Dewaele or Mao scales
+     above 298 K).
+  6. Pick the Scale. For ruby, Ruby2020 (Shen et al. 2020) is the
+     default.
+  7. Read P = x +/- y GPa under Result. Copy (Alt+C) copies it.
+  8. 'Add to notes' (Alt+A or Enter) copies 'P +/- sigma GPa', adds
      a dated line to the folder notes and closes. No trace changes.
+  The gauge set follows the GSECARS online calculator.

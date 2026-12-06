@@ -591,7 +591,7 @@ SHORTCUTS_TEXT = (
     "Ctrl+R         Reset 3D view\n"
     "Ctrl+Shift+C   Copy figure to clipboard\n"
     "Ctrl+B         Band fit window\n"
-    "Ctrl+P         Pressure calculator (ruby)\n"
+    "Ctrl+P         Pressure calculator (ruby, Sm, diamond)\n"
     "Click curve    Select it (highlight; defringe-compare target)\n"
     "Dbl-click      Solo that curve (again = restore)\n"
     "Click legend   Hide / show that trace\n"
@@ -623,10 +623,11 @@ SHORTCUTS_TEXT = (
 # The top bar's Tools menu: the two tool windows, with their keys
 TOOLS_TIP = ("Tool windows: Band fit (Ctrl+B) fits Gaussian, Lorentzian or "
              "pseudo-Voigt bands to the loaded traces; the Pressure "
-             "calculator (Ctrl+P) turns a ruby R1 line into a pressure.")
+             "calculator (Ctrl+P) turns a ruby, Sm:YAG, Sm:SrB4O7 or "
+             "diamond Raman reading into a pressure.")
 PRESSURE_APPLY_LABEL = "Add to notes"
 PRESSURE_APPLY_TIP = ("Copy 'P +/- sigma GPa' to the clipboard and add one "
-                      "dated line (R1 line, scale, temperature if given, "
+                      "dated line (gauge line, scale, temperature if given, "
                       "result) to this folder's notes, then close (Alt+A "
                       "or Enter). No trace is changed.")
 BANDFIT_NEEDS_DATA = ("Band fit needs loaded traces: Run a folder or load a "
@@ -3412,8 +3413,9 @@ class App:
             return None
 
     def _open_pressure_calc(self, _e=None):
-        """The ruby Pressure calculator (Tools menu, Ctrl+P). Its Apply
-        button hands the result to _pressure_applied."""
+        """The Pressure calculator (Tools menu, Ctrl+P): ruby, Sm:YAG,
+        Sm:SrB4O7 and the two diamond Raman gauges. Its Apply button hands
+        the result to _pressure_applied."""
         try:
             import pressure_dialog
             return pressure_dialog.open_pressure_calculator(
@@ -3429,15 +3431,28 @@ class App:
 
     @staticmethod
     def _pressure_note_line(p, sigma, prov):
-        """The one notes line for a calculator result: R1, scale,
-        temperature when given, and the result."""
+        """The one notes line for a calculator result: the gauge line,
+        scale, temperature when given, and the result."""
         prov = prov or {}
         parts = []
-        lam = prov.get("lambda_nm")
-        try:
-            parts.append("R1 %.3f nm" % float(lam))
-        except (TypeError, ValueError):
-            pass
+        gauge = prov.get("gauge") or "ruby"
+        if gauge == "ruby":
+            name = "Ruby"
+            lam = prov.get("lambda_nm")
+            try:
+                parts.append("R1 %.3f nm" % float(lam))
+            except (TypeError, ValueError):
+                pass
+        else:
+            name = str(prov.get("gauge_short") or prov.get("gauge_label")
+                       or gauge)
+            unit = str(prov.get("unit") or "")
+            fmt = "%s %.3f %s" if unit == "nm" else "%s %.1f %s"
+            try:
+                parts.append(fmt % (prov.get("position_word") or "position",
+                                    float(prov.get("position")), unit))
+            except (TypeError, ValueError):
+                pass
         if prov.get("scale_label"):
             parts.append(str(prov["scale_label"]))
         t = prov.get("temperature_K")
@@ -3446,8 +3461,11 @@ class App:
                 parts.append("T %g K" % float(t))
             except (TypeError, ValueError):
                 pass
-        return ("Ruby pressure: %sP = %.2f +/- %.2f GPa"
-                % ("".join(s + ", " for s in parts), p, sigma))
+            if prov.get("temp_method") == "gsecars" and \
+                    prov.get("temp_method_label"):
+                parts.append(str(prov["temp_method_label"]))
+        return ("%s pressure: %sP = %.2f +/- %.2f GPa"
+                % (name, "".join(s + ", " for s in parts), p, sigma))
 
     def _pressure_applied(self, p, sigma, prov):
         """The calculator's Apply: copy 'P +/- sigma GPa', add one dated

@@ -59,7 +59,8 @@ TOP BAR > TOOLS
 
   Control                  What it does
   Band fit...              fit bands to the loaded traces (Ctrl+B)
-  Pressure calculator...   ruby R1 line to pressure (Ctrl+P)
+  Pressure calculator...   gauge reading to pressure (Ctrl+P):
+                           ruby, Sm:YAG, Sm:SrB4O7, diamond Raman
 
   The Recipes: analysis and figures view has a recipe for each.
     Band fit needs loaded traces. With none, the status line says so.

@@ -30,8 +30,9 @@ from diamond-anvil-cell experiments. Developed for NSLS-II beamline 22-IR-1
   of repeated scans.
 - Fits Gaussian, Lorentzian or pseudo-Voigt bands with a baseline and
   1-sigma uncertainties, one trace or a whole pressure series (Tools >
-  Band fit, Ctrl+B). Turns a ruby R1 line into a pressure on four
-  published scales (Tools > Pressure calculator, Ctrl+P).
+  Band fit, Ctrl+B). Turns a ruby, Sm:YAG, Sm:SrB4O7 or diamond Raman
+  reading into a pressure on published scales, with two ruby
+  temperature corrections (Tools > Pressure calculator, Ctrl+P).
 - Keeps a plain-text notes file, `SPARTA_notes.txt`, in each run's output
   folder: a short template, your notes, and a run record every Run
   rewrites.
@@ -128,7 +129,7 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
 | `export3d.py` | surface grid, relief shading, watertight binary STL |
 | `bandfit.py` | band fitting: Gaussian, Lorentzian, pseudo-Voigt, baseline, uncertainties, series |
 | `bandfit_panel.py` | the Band fit window |
-| `pressure.py` | ruby pressure scales and the thermal correction |
+| `pressure.py` | pressure gauges, scales and the ruby thermal corrections |
 | `pressure_dialog.py` | the Pressure calculator window |
 | `specops.py` | reference difference and ratio, validity mask, repeat statistics |
 | `plotfast.py` | fast-redraw helpers: thinned drag frames, blit layer, legend placement |
@@ -149,8 +150,10 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
 
 ## Changelog
 
-- **v1.5.1**: band fitting (Tools > Band fit, Ctrl+B) and a ruby pressure
-  calculator (Tools > Pressure calculator, Ctrl+P); Compare and quality:
+- **v1.5.1**: band fitting (Tools > Band fit, Ctrl+B) and a pressure
+  calculator (Tools > Pressure calculator, Ctrl+P) for ruby, Sm:YAG,
+  Sm:SrB4O7 and diamond Raman gauges with a second ruby temperature
+  method (Rekhi et al. 1999, as GSECARS applies it); Compare and quality:
   difference and ratio to a reference, unreliable-region shading, the
   repeat spread band; optional analysis columns in the Export dialog; a
   command line (`cli.py reduce|export|figure`); folder notes with a run

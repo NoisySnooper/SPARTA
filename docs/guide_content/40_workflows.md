@@ -94,7 +94,8 @@ KEEP NOTES WITH A RUN
   3. Fill the template fields and write under Notes:. The text saves
      as you type, to SPARTA_notes.txt in the output folder.
   4. Each Run rewrites only the run record at the end of the file.
-  5. Pressure calculator > 'Add to notes' adds a dated pressure line.
+  5. Pressure calculator > 'Add to notes' adds a dated pressure line
+     (gauge, line, scale, result).
   6. The Export dialog copies the file with 'Include notes file'.
 
 
