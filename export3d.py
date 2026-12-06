@@ -461,11 +461,16 @@ def surface_from_traces(xs, zs, yvals, n_cols=DEFAULT_N_COLS,
     # a repeated series value cannot be a separate row (PCHIP needs the axis
     # strictly increasing, and two heights at one pressure is a contradiction
     # either way): average them and say so in meta.
-    # OPEN ITEM (R14-C): branch identity is invisible here, so a C trace and a
-    # D trace at the SAME pressure average into one row and the hysteresis
-    # between them disappears from the sheet. meta['series_values_merged']
-    # counts it; nothing warns yet.
+    # Rule: traces that share one series value (a compression and a
+    # decompression trace at the same pressure, say) become ONE row, their
+    # mean, so the sheet cannot show the difference between them.
+    # meta['series_values_merged'] counts the extra traces and
+    # meta['merged_values'] lists the shared values; the program tells the
+    # user once per distinct set of shared values, and the STL export log
+    # line repeats it.  The measured traces drawn on the sheet are not
+    # merged.
     merged = 0
+    merged_values = []
     if yv.size > 1 and (np.diff(yv) == 0).any():
         keep = np.empty(yv.size, dtype=bool)
         keep[0] = True
@@ -473,6 +478,8 @@ def surface_from_traces(xs, zs, yvals, n_cols=DEFAULT_N_COLS,
         starts = np.flatnonzero(keep)
         ends = np.append(starts[1:], yv.size)
         merged = int(yv.size - starts.size)
+        merged_values = [float(yv[a]) for a, b in zip(starts, ends)
+                         if b - a > 1]
         Z0 = np.stack([Z0[a:b].mean(axis=0) for a, b in zip(starts, ends)])
         yv = yv[starts]
     if yv.size < min_traces:
@@ -514,7 +521,8 @@ def surface_from_traces(xs, zs, yvals, n_cols=DEFAULT_N_COLS,
             "rows_per_gap": int(per_gap),
             "x_min": float(lo), "x_max": float(hi),
             "y_values": [float(v) for v in yv],
-            "traces_dropped": int(dropped), "series_values_merged": merged}
+            "traces_dropped": int(dropped), "series_values_merged": merged,
+            "merged_values": merged_values}
     return SurfaceGrid(xg, yg, Z, meta)
 
 
@@ -673,7 +681,7 @@ def build_surface(records, x_key="wl", z_key="absorbance",
 
 def surface_colors(grid, cmap, rev=False, shade_by="series", alpha=1.0,
                    color_range=None, color_values=None, color_ranks=None,
-                   n_series=None):
+                   n_series=None, row_colors=None):
     """(ny, nx, 4) RGBA for the grid, from SPARTA's own colormap module.
 
     shade_by="series" reproduces the app's rule exactly -- a row is coloured
@@ -687,9 +695,23 @@ def surface_colors(grid, cmap, rev=False, shade_by="series", alpha=1.0,
     value of each row) and color_ranks (its rank among the shown traces, and
     n_series how many there are) to colour exactly as _trace_color would --
     by value for a continuous map, by rank for a categorical one.
+
+    row_colors, an (ny, 3 or 4) array, gives every row's base colour
+    outright (the caller's own per-trace colour rules, worked out row by
+    row); with shade_by="series" it replaces the map lookup, and alpha
+    still applies.
     """
     import colormaps as _cm
     ny, nx = grid.Z.shape
+    if row_colors is not None and not (shade_by == "height"
+                                       and not _cm.is_categorical(cmap)):
+        rc = np.asarray(row_colors, dtype=float)
+        if rc.ndim == 2 and rc.shape[0] == ny and rc.shape[1] in (3, 4):
+            rows = np.ones((ny, 4), dtype=float)
+            rows[:, :rc.shape[1]] = rc
+            rgba = np.repeat(rows[:, None, :], nx, axis=1).copy()
+            rgba[..., 3] = float(alpha)
+            return rgba
     vals = (grid.y if color_values is None
             else np.asarray(color_values, dtype=float))
     ranks = (np.arange(ny) if color_ranks is None
@@ -956,6 +978,54 @@ def _camera_vector(ax3d):
                      np.sin(el)], dtype=float)
 
 
+def eye_from_proj(M):
+    """The camera of a 3D axes, in DATA coordinates, from its projection.
+
+    M is ax.get_proj() (or ax.M during a draw).  Every point on a ray
+    through the eye projects to one screen point, so the eye is the point
+    E where rows 0, 1 and 3 of M @ [E, 1] vanish: the null vector of that
+    3 x 4 block.  Returns a homogeneous 4-vector h:
+
+      * perspective camera: h[3] == 1 and h[:3] is the eye point;
+      * orthographic camera: h[3] == 0 and h[:3] is the unit direction
+        TOWARDS the eye (the eye sits at infinity).
+
+    None when M is not usable.  Uses only the public projection matrix, so
+    it reads the same on every Matplotlib version.
+    """
+    try:
+        A = np.asarray(M, dtype=float)[[0, 1, 3], :]
+        if not np.isfinite(A).all():
+            return None
+        _u, _s, vt = np.linalg.svd(A)
+    except Exception:
+        return None
+    h = np.array(vt[-1], dtype=float)
+    scale = float(np.abs(h).max()) or 1.0
+    if abs(h[3]) > 1e-12 * scale:
+        return h / h[3]
+    d = h[:3] / (float(np.linalg.norm(h[:3])) or 1.0)
+    # towards the eye is the direction projected depth DEcreases along
+    # (larger projected depth is farther)
+    if float(np.dot(np.asarray(M, dtype=float)[2, :3], d)) > 0:
+        d = -d
+    return np.array([d[0], d[1], d[2], 0.0])
+
+
+def eye_side(h, axis, value):
+    """+1 when the eye is on the high side of the plane coordinate[axis] ==
+    value, -1 on the low side, 0 when it sits in the plane (or h is None).
+    h is an eye_from_proj() result."""
+    if h is None:
+        return 0
+    s = float(h[axis]) - float(value) * float(h[3])
+    if s > 0:
+        return 1
+    if s < 0:
+        return -1
+    return 0
+
+
 def visible_sides(ax3d, cull=True):
     """Which of ('-y', '+y', '-x', '+x', 'bottom') the camera can actually see.
 
@@ -988,7 +1058,7 @@ def underside_artists(ax3d, grid, rgba=None, z_clip=None, base_z=None,
                       color=None, max_cells=DEFAULT_MAX_CELLS,
                       wall_darken=WALL_DARKEN, bottom_darken=BOTTOM_DARKEN,
                       alpha=1.0, bottom=True, cull=False, sides=None,
-                      zsort="average", **kw):
+                      zsort="average", sheet=None, **kw):
     """Side walls + base plane for `grid`, so the screen shows the print.
 
     Returns a list of Poly3DCollection.  The caller keeps it and calls
@@ -1028,6 +1098,14 @@ def underside_artists(ax3d, grid, rgba=None, z_clip=None, base_z=None,
     the same object on a white figure and on a black one alike -- the hue is
     the data's, only the value moves.  Pass color=... to override with one
     explicit RGBA for every wall and the base.
+
+    Paint order against the sheet.  Pass sheet=<the surface collection> and
+    every wall is sorted by which way it faces the live camera, on every
+    draw: a wall whose outer side faces the eye paints after the sheet (the
+    sheet lies wholly behind that wall's plane, so it can never cover it),
+    and a wall seen from inside, or edge on, paints before it.  Comparing
+    nearest vertices alone ties at axis-aligned views, where a wall and the
+    sheet share their nearest rim vertex.
     """
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
@@ -1092,6 +1170,8 @@ def underside_artists(ax3d, grid, rgba=None, z_clip=None, base_z=None,
             _skirt(name, top, rgba[a, j_col])
 
     arts = []
+    planes = {"-y": (1, float(y[0]), -1), "+y": (1, float(y[-1]), 1),
+              "-x": (0, float(x[0]), -1), "+x": (0, float(x[-1]), 1)}
     for name in ("-y", "+y", "-x", "+x"):
         polys, cols = per_side.get(name, ([], []))
         if not polys:
@@ -1103,6 +1183,9 @@ def underside_artists(ax3d, grid, rgba=None, z_clip=None, base_z=None,
                                  **kw)
         walls.set_clip_on(False)
         walls._sparta_side = name
+        if sheet is not None:
+            _wall_sort_by_facing(walls, sheet, planes[name],
+                                 np.concatenate(polys))
         ax3d.add_collection3d(walls)
         arts.append(walls)
 
@@ -1143,6 +1226,51 @@ def underside_artists(ax3d, grid, rgba=None, z_clip=None, base_z=None,
     return arts
 
 
+def _wall_sort_by_facing(walls, sheet, plane, pts):
+    """Make `walls` sort against `sheet` by facing (see underside_artists).
+
+    plane is (axis, value, outward sign) of the wall's plane, pts its
+    vertices (N, 3).  The sheet's own sort key is recorded as it is
+    projected (it is added before its walls, so it is projected first);
+    the wall then returns a key strictly farther than the sheet's when it
+    faces away, and no farther than the sheet's when it faces the eye (a
+    tie keeps the order added, walls after the sheet)."""
+    from mpl_toolkits.mplot3d import proj3d
+    pts = np.asarray(pts, dtype=float)
+    if not getattr(sheet, "_sparta_key_hooked", False):
+        sheet._sparta_key_hooked = True
+        _sbase = sheet.do_3d_projection
+
+        def _sheet_proj(*a, **k):
+            key = _sbase(*a, **k)
+            sheet._sparta_last_key = key
+            return key
+        sheet.do_3d_projection = _sheet_proj
+    base = walls.do_3d_projection
+    axis, value, outward = plane
+
+    def _proj(*a, **k):
+        key = base(*a, **k)
+        try:
+            M = walls.axes.M
+            skey = getattr(sheet, "_sparta_last_key", None)
+            if (skey is None or not np.isfinite(skey)
+                    or not sheet.get_visible()):
+                return key
+            tz = proj3d.proj_transform(pts[:, 0], pts[:, 1], pts[:, 2], M)[2]
+            tz = np.asarray(tz, dtype=float)
+            tz = tz[np.isfinite(tz)]
+            if not tz.size:
+                return key
+            if eye_side(eye_from_proj(M), axis, value) * outward > 0:
+                return float(min(float(tz.min()), float(skey)))
+            return float(np.nextafter(max(float(tz.max()), float(skey)),
+                                      np.inf))
+        except Exception:
+            return key
+    walls.do_3d_projection = _proj
+
+
 def underside_quads(grid, max_cells=DEFAULT_MAX_CELLS, bottom=True,
                     culled=False):
     """How many polygons underside_artists will add at this budget.
@@ -1173,7 +1301,7 @@ def surface_artists(ax3d, grid, cmap, rev=False, alpha=1.0, shade=True,
                     max_cells=DEFAULT_MAX_CELLS, edgecolor="none",
                     linewidth=0.0, relief=False, relief_kw=None,
                     underside=False, underside_kw=None, return_extra=False,
-                    **kw):
+                    row_colors=None, **kw):
     """Draw `grid` on a Matplotlib 3D axes and return the Poly3DCollection.
 
     z_clip=(lo, hi) clamps the height the same way the ridge looks clamp it,
@@ -1195,6 +1323,9 @@ def surface_artists(ax3d, grid, cmap, rev=False, alpha=1.0, shade=True,
     when underside is off) so an existing caller keeps working unchanged; ask
     for return_extra=True to get (surf, extras) instead and remove them
     explicitly on the next redraw.
+
+    row_colors=(ny, 4) sets each row's base colour before relief shading
+    (see surface_colors).
     """
     Z = grid.Z
     if z_clip is not None:
@@ -1202,7 +1333,8 @@ def surface_artists(ax3d, grid, cmap, rev=False, alpha=1.0, shade=True,
     X, Y = np.meshgrid(grid.x, grid.y)
     rgba = surface_colors(grid, cmap, rev=rev, shade_by=shade_by, alpha=alpha,
                           color_range=color_range, color_values=color_values,
-                          color_ranks=color_ranks, n_series=n_series)
+                          color_ranks=color_ranks, n_series=n_series,
+                          row_colors=row_colors)
     rs, cs = strides_for(grid, max_cells)
     if relief:
         rgba = relief_shade(rgba, grid, z_clip=z_clip, strides=(rs, cs),
@@ -1215,9 +1347,10 @@ def surface_artists(ax3d, grid, cmap, rev=False, alpha=1.0, shade=True,
 
     extras = []
     if underside:
+        _ukw = dict(underside_kw or {})
+        _ukw.setdefault("sheet", surf)
         extras = underside_artists(ax3d, grid, rgba=rgba, z_clip=z_clip,
-                                   max_cells=max_cells, alpha=alpha,
-                                   **(underside_kw or {}))
+                                   max_cells=max_cells, alpha=alpha, **_ukw)
     surf._sparta_underside = extras
     if return_extra:
         return surf, extras
@@ -1227,6 +1360,30 @@ def surface_artists(ax3d, grid, cmap, rev=False, alpha=1.0, shade=True,
 # ---------------------------------------------------------------------------
 # printable solid
 # ---------------------------------------------------------------------------
+
+def _linear_mm(v, size):
+    """0 .. size mm, linear in the coordinate v (monotonic).  A degenerate
+    axis (fewer than two distinct values) falls back to an even split."""
+    v = np.asarray(v, dtype=float)
+    n = v.size
+    if n < 2:
+        return np.zeros(n)
+    lo, hi = float(v[0]), float(v[-1])
+    if not (np.isfinite(lo) and np.isfinite(hi)) or hi == lo:
+        return np.linspace(0.0, size, n)
+    out = (v - lo) / (hi - lo) * size
+    out[0], out[-1] = 0.0, size
+    return out
+
+
+def _mm_per_unit(v, size):
+    """The scale _linear_mm applies (0.0 for a degenerate axis)."""
+    v = np.asarray(v, dtype=float)
+    if v.size < 2:
+        return 0.0
+    span = float(v[-1] - v[0])
+    return float(size / span) if np.isfinite(span) and span != 0 else 0.0
+
 
 def height_field(grid, size_mm=DEFAULT_SIZE_MM, base_mm=DEFAULT_BASE_MM,
                  z_exaggeration=1.0, z_range=None):
@@ -1273,15 +1430,22 @@ def height_field(grid, size_mm=DEFAULT_SIZE_MM, base_mm=DEFAULT_BASE_MM,
     norm = np.zeros_like(Z) if span <= 0 else (Z - zlo) / span
     z_mm = base + norm * relief
 
-    nx, ny = grid.x.size, grid.y.size
-    x_mm = np.linspace(0.0, sx, nx)
-    y_mm = np.linspace(0.0, sy, ny)
+    # Both plan axes are linear in the grid's OWN coordinates.  The sheet's
+    # rows are spaced per series gap (a fixed number of rows between two
+    # measured values, whatever the gap), so an even split of the rows would
+    # print the series axis evenly per trace instead of linear in its value.
+    # Under Even rank spacing the grid's y already carries rank positions,
+    # so the print matches the screen either way.
+    x_mm = _linear_mm(grid.x, sx)
+    y_mm = _linear_mm(grid.y, sy)
     info = {"size_mm": [sx, sy, sz], "base_mm": base,
             "z_exaggeration": float(z_exaggeration),
             "relief_mm": float(relief),
             "printed_height_mm": float(base + relief),
             "data_z_min": zlo, "data_z_max": zhi,
-            "mm_per_data_unit": (float(relief / span) if span > 0 else 0.0)}
+            "mm_per_data_unit": (float(relief / span) if span > 0 else 0.0),
+            "mm_per_x_unit": _mm_per_unit(grid.x, sx),
+            "mm_per_series_unit": _mm_per_unit(grid.y, sy)}
     return x_mm, y_mm, z_mm, info
 
 
@@ -1344,7 +1508,12 @@ def build_mesh(grid, size_mm=DEFAULT_SIZE_MM, base_mm=DEFAULT_BASE_MM,
         np.stack([rim_t, rim_b, rim_b[nxt]], axis=-2),
         np.stack([rim_t, rim_b[nxt], rim_t[nxt]], axis=-2)])
 
-    centre = np.array([x_mm.mean(), y_mm.mean(), 0.0], dtype=float)
+    # the fan's hub: an inner grid line where there is one, so the bottom
+    # adds no plan coordinate the top does not already have
+    def _hub(v):
+        n = v.size
+        return float(v[(n - 1) // 2]) if n >= 3 else 0.5 * (v[0] + v[-1])
+    centre = np.array([_hub(x_mm), _hub(y_mm), 0.0], dtype=float)
     t_bot = np.stack([np.repeat(centre[None, :], rim_b.shape[0], axis=0),
                       rim_b[nxt], rim_b], axis=-2)
 
@@ -1556,13 +1725,16 @@ def stl_params(grid, stats):
                     "wavelength_min": m.get("x_min"),
                     "wavelength_max": m.get("x_max"),
                     "traces_dropped": m.get("traces_dropped"),
-                    "series_values_merged": m.get("series_values_merged")},
+                    "series_values_merged": m.get("series_values_merged"),
+                    "merged_values": m.get("merged_values")},
         "solid": {"size_mm": stats.get("size_mm"),
                   "base_mm": stats.get("base_mm"),
                   "z_exaggeration": stats.get("z_exaggeration"),
                   "printed_height_mm": stats.get("printed_height_mm"),
                   "relief_mm": stats.get("relief_mm"),
                   "mm_per_data_unit": stats.get("mm_per_data_unit"),
+                  "mm_per_x_unit": stats.get("mm_per_x_unit"),
+                  "mm_per_series_unit": stats.get("mm_per_series_unit"),
                   "data_z_min": stats.get("data_z_min"),
                   "data_z_max": stats.get("data_z_max"),
                   "triangles": stats.get("triangles"),

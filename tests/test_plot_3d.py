@@ -792,3 +792,492 @@ def test_a_saved_3d_png_does_not_depend_on_the_window(a, monkeypatch,
         _put(a, held)
         a._redraw_now()
         quiesce(a)
+
+
+# ------------------------------------------------- camera-dependent parts ---
+def _render(a):
+    import io
+    a.fig.savefig(io.BytesIO(), format="png")
+
+
+def _frame_state(a):
+    """The box frame as drawn: visible edge lines and tick-axis segments."""
+    fr = getattr(a.ax, "_sparta_frame", None)
+    if fr is None:
+        return None
+    edges = sorted(tuple(np.round(np.ravel(ln.get_data_3d()), 6))
+                   for ln in fr["lines"] if ln is not None
+                   and ln.get_visible())
+    segs = sorted(tuple(np.round(np.ravel(s), 6))
+                  for s in fr["axis_segs"])
+    return edges, segs
+
+
+def test_the_box_frame_follows_the_camera_in_every_frame_mode(a):
+    """A camera moved on the axes alone draws the frame a rebuild at that
+    angle draws, in every Box frame mode."""
+    _load_series(a, [1.0, 2.5, 4.0, 6.0])
+    held = _hold(a, ("wf_mode", "wf3d_frame", "wf3d_elev", "wf3d_azim",
+                     "wf3d_fr_floor", "wf3d_fr_posts", "wf3d_fr_top",
+                     "wf3d_fr_open", "wf3d_fr_axes"))
+    try:
+        a.wf_mode.set("3D ridge")
+        a.wf3d_fr_floor.set(True)
+        a.wf3d_fr_posts.set(False)
+        a.wf3d_fr_top.set(True)
+        a.wf3d_fr_open.set(True)
+        a.wf3d_fr_axes.set(True)
+        for fmode in ("3 axes", "open front", "floor only", "no top",
+                      "custom", "none"):
+            for az in (120.0, 30.0, -150.0):
+                a.wf3d_frame.set(fmode)
+                a.wf3d_elev.set(22.0)
+                a.wf3d_azim.set(-60.0)
+                a._redraw_now()
+                quiesce(a)
+                _render(a)
+                first = _frame_state(a)
+                a.ax.view_init(elev=22.0, azim=az)      # no rebuild
+                _render(a)
+                moved = _frame_state(a)
+                a.wf3d_azim.set(az)
+                a._redraw_now()
+                quiesce(a)
+                _render(a)
+                rebuilt = _frame_state(a)
+                assert moved == rebuilt, (fmode, az)
+                if fmode == "none":
+                    assert rebuilt is None
+                elif fmode in ("3 axes", "custom"):
+                    assert len(rebuilt[1]) == 3, (fmode, rebuilt)
+                    assert moved != first, (fmode, az)
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_a_mouse_orbit_turns_elevation_and_azimuth_only(a):
+    """A drag never rolls the camera, so the fields store what is shown."""
+    import matplotlib
+    from matplotlib.backend_bases import MouseEvent
+    if "axes3d.mouserotationstyle" in matplotlib.rcParams:
+        assert matplotlib.rcParams["axes3d.mouserotationstyle"] == "azel"
+    _load_series(a, [1.0, 2.5, 4.0, 6.0])
+    held = _hold(a, ("wf_mode", "wf3d_elev", "wf3d_azim"))
+    try:
+        a.wf_mode.set("3D ridge")
+        a.wf3d_elev.set(22.0)
+        a.wf3d_azim.set(-60.0)
+        a._redraw_now()
+        quiesce(a)
+        _render(a)
+        cv = a.canvas
+        bb = a.ax.bbox
+        x0, y0 = 0.5 * (bb.x0 + bb.x1), 0.5 * (bb.y0 + bb.y1)
+
+        def ev(name, x, y):
+            cv.callbacks.process(name, MouseEvent(name, cv, x, y, button=1))
+        ev("button_press_event", x0, y0)
+        for k in range(1, 13):
+            ev("motion_notify_event", x0 + 15 * k, y0 + 4 * k)
+        ev("button_release_event", x0 + 180, y0 + 48)
+        quiesce(a)
+        assert abs(float(getattr(a.ax, "roll", 0.0))) < 1e-9
+        assert abs(a.wf3d_azim.get() - float(a.ax.azim)) < 1e-6
+        assert abs(a.wf3d_elev.get() - float(a.ax.elev)) < 1e-6
+        assert abs(a.wf3d_azim.get() - (-60.0)) > 1.0, "the drag turned"
+        # a camera left rolled by any other means is levelled on capture
+        a.ax.view_init(elev=30.0, azim=40.0, roll=7.0)
+        a._capture_3d_camera()
+        assert abs(float(a.ax.roll)) < 1e-9
+        assert (a.wf3d_elev.get(), a.wf3d_azim.get()) == (30.0, 40.0)
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def _eye_y(a):
+    h = export3d.eye_from_proj(a.ax.get_proj())
+    return float(h[1])
+
+
+def test_walls_and_lines_paint_far_to_near_from_the_eye(a):
+    """Parallel ridge planes paint by distance from the eye, farthest
+    first, also when the eye is inside the series range (azimuth 0, 180)."""
+    pv = [1.0, 2.5, 4.0, 6.0, 8.5, 11.0]
+    _load_series(a, pv)
+    held = _hold(a, ("wf_mode", "wf3d_look", "wf3d_elev", "wf3d_azim"))
+    try:
+        a.wf_mode.set("3D ridge")
+        for look in ("Walls + traces", "Traces only"):
+            a.wf3d_look.set(look)
+            a.wf3d_elev.set(22.0)
+            a.wf3d_azim.set(-60.0)
+            a._redraw_now()
+            quiesce(a)
+            for az in (0.0, 180.0, -60.0, 35.0):
+                a.ax.view_init(elev=22.0, azim=az)
+                _render(a)
+                ey = _eye_y(a)
+                if az in (0.0, 180.0):
+                    assert min(pv) < ey < max(pv), (az, ey)
+                if look == "Walls + traces":
+                    arts = [(c.get_zorder(), c._ridge_y)
+                            for c in a.ax.collections
+                            if hasattr(c, "_ridge_y")]
+                else:
+                    items = a.ax._sparta_depth_lines[0]
+                    arts = [(b.get_zorder(), y) for y, b, _o in items]
+                assert len(arts) == len(pv)
+                dist = [abs(y - ey) for _z, y in sorted(arts)]
+                assert all(d0 >= d1 - 1e-9 for d0, d1 in
+                           zip(dist, dist[1:])), (look, az, dist)
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_reverse_colormap_reverses_the_bar_in_2d_and_3d(a):
+    """With Reverse on, the bar shows at each value the colour a trace at
+    that value gets: continuous and stepped, 2D and 3D, numbers unchanged."""
+    from matplotlib.colors import to_rgba
+    pv = [1.3, 2.6, 4.1, 6.2, 8.7, 11.1]
+    _load_series(a, pv)
+    held = _hold(a, ("wf_mode", "cmap_rev", "cmap_shades", "cmap_levels",
+                     "colorbar_on", "legend_on"))
+    try:
+        a.colorbar_on.set(True)
+        a.legend_on.set(False)
+        for rev in (True, False):
+            for shades in ("continuous", "discrete", "auto"):
+                for mode in ("off", "3D ridge", "3D shape"):
+                    a.cmap_rev.set(rev)
+                    a.cmap_shades.set(shades)
+                    a.cmap_levels.set(5)
+                    a.wf_mode.set(mode)
+                    a._redraw_now()
+                    quiesce(a)
+                    cb = a._last_cbar
+                    shown = sorted(a._shown(), key=lambda r: r["pressure_val"])
+                    lo, hi = cb.norm.vmin, cb.norm.vmax
+                    assert (lo, hi) == (min(pv), max(pv))
+                    for r in shown:
+                        bar = np.asarray(cb.cmap(cb.norm(r["pressure_val"])))
+                        tr = np.asarray(to_rgba(a._trace_color(
+                            r, a.cmap.get(), shown)))
+                        assert np.max(np.abs(bar - tr)) <= 0.02, (
+                            rev, shades, mode, r["label"])
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_stepped_traces_on_a_step_boundary_match_the_bar(a):
+    """Discrete Shades, Reverse on or off: a trace whose value sits exactly on
+    a step boundary takes the step the bar shows at that value."""
+    from matplotlib.colors import Normalize, to_rgba
+    pv = [0.0, 5.0, 10.0, 20.0, 30.0]       # 5 and 20 sit on 6-step edges
+    _load_series(a, pv)
+    held = _hold(a, ("wf_mode", "cmap", "cmap_rev", "cmap_shades",
+                     "cmap_levels", "lock_colors", "colorbar_on",
+                     "legend_on", "trace_colors"))
+    try:
+        a.trace_colors.set("")
+        a.cmap.set("batlow")
+        a.colorbar_on.set(True)
+        a.legend_on.set(False)
+        a.cmap_shades.set("discrete")
+        a.cmap_levels.set(6)
+        for rev in (True, False):
+            for mode in ("off", "3D ridge", "3D shape"):
+                a.cmap_rev.set(rev)
+                a.wf_mode.set(mode)
+                a._redraw_now()
+                quiesce(a)
+                shown = sorted(a._shown(), key=lambda r: r["pressure_val"])
+                assert a._cmap_discrete_n(len(shown)) == 6
+                lo = min(r["pressure_val"] for r in shown)
+                hi = max(r["pressure_val"] for r in shown)
+                cb = a._last_cbar
+                assert (cb.norm.vmin, cb.norm.vmax) == (lo, hi)
+                key = a._key_cmap(a.cmap.get(), len(shown))
+                norm = Normalize(vmin=lo, vmax=hi)
+                for r in shown:
+                    bar = np.asarray(key(norm(r["pressure_val"])))
+                    tr = np.asarray(to_rgba(a._trace_color(
+                        r, a.cmap.get(), shown)))
+                    assert np.max(np.abs(bar - tr)) <= 1e-6, (
+                        rev, mode, r["label"])
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def _sheet_rows(a):
+    """(grid y, row colours, ypos per shown trace) of the drawn sheet."""
+    src = a._wf3d_draft_src
+    return src["grid"], np.asarray(src["row_colors"], float)
+
+
+def test_sheet_rows_carry_the_trace_colours(a, monkeypatch):
+    """At a measured trace's row the sheet takes that trace's colour exactly,
+    whatever decides it; between rows a continuous map is evaluated at the
+    row's value and a categorical map blends."""
+    from matplotlib.colors import to_rgba
+    import colormaps
+    monkeypatch.setattr(app.messagebox, "showwarning", lambda *x, **k: None)
+    pv = [0.0, 0.5, 2.0, 5.0, 9.0, 20.0, 30.0]
+    _load_series(a, pv)
+    labels = [r["label"] for r in a.results]
+    held = _hold(a, ("wf_mode", "cmap", "cmap_rev", "cmap_shades",
+                     "lock_colors", "wf3d_even", "autoscale", "xmin", "xmax",
+                     "ymin", "ymax", "trace_colors", "wf3d_surf_relief"))
+
+    def check(tag, between=True):
+        a.wf_mode.set("3D shape")
+        a._redraw_now()
+        quiesce(a)
+        g, rc = _sheet_rows(a)
+        shown = sorted(a._shown(), key=lambda r: r["pressure_val"])
+        even = a.wf3d_even.get()
+        ypos = ([i * float(a.wf_step.get()) for i in range(len(shown))]
+                if even else [r["pressure_val"] for r in shown])
+        for r, yv in zip(shown, ypos):
+            i = np.flatnonzero(np.abs(g.y - yv) < 1e-9)
+            if not i.size:
+                continue            # cut away by typed limits
+            want = np.asarray(to_rgba(a._trace_color(r, a.cmap.get(),
+                                                     shown)))
+            assert np.max(np.abs(rc[i[0]] - want)) <= 0.01, (tag, r["label"])
+        if not between:
+            return
+        # the middle of the widest gap
+        k = int(np.argmax(np.diff(ypos)))
+        ym = 0.5 * (ypos[k] + ypos[k + 1])
+        j = int(np.argmin(np.abs(g.y - ym)))
+        t = (g.y[j] - ypos[k]) / (ypos[k + 1] - ypos[k])
+        ca = np.asarray(to_rgba(a._trace_color(shown[k], a.cmap.get(),
+                                               shown)))
+        cb = np.asarray(to_rgba(a._trace_color(shown[k + 1], a.cmap.get(),
+                                               shown)))
+        if colormaps.is_categorical(a.cmap.get()) or a._color_override(
+                shown[k]["label"]) is not None:
+            want = (1 - t) * ca + t * cb
+        else:
+            v = shown[k]["pressure_val"] + t * (shown[k + 1]["pressure_val"]
+                                                - shown[k]["pressure_val"])
+            lo, hi = min(pv), max(pv)
+            if not a.lock_colors.get():
+                lo = min(r["pressure_val"] for r in shown)
+                hi = max(r["pressure_val"] for r in shown)
+            f = (v - lo) / (hi - lo)
+            if a.cmap_rev.get():
+                f = 1 - f
+            n = len(a.results) if a.lock_colors.get() else len(shown)
+            lv = a._cmap_discrete_n(n)
+            if lv:
+                f = a._shade_frac(f, lv)
+            want = np.asarray(colormaps._continuous_cmap(a.cmap.get())(f))
+        assert np.max(np.abs(rc[j] - want)) <= 0.01, (tag, "between")
+
+    try:
+        a.wf3d_surf_relief.set(False)
+        a.cmap.set("batlow")
+        for shades in ("continuous", "auto", "discrete"):
+            a.cmap_shades.set(shades)
+            check("shades " + shades)
+        a.cmap_shades.set("continuous")
+        a.cmap_rev.set(True)
+        check("reverse")
+        a.cmap_rev.set(False)
+        for lock in (True, False):
+            a.lock_colors.set(lock)
+            for lab in labels[1:3]:
+                a.trace_vars[lab].set(False)
+            check("lock %s, two unticked" % lock)
+            for lab in labels:
+                a.trace_vars[lab].set(True)
+        a.lock_colors.set(True)
+        a._set_color_override(labels[3], "#ff00ff")
+        check("override")
+        a.trace_colors.set("")
+        a.wf3d_even.set(True)
+        check("even rank spacing")
+        a.wf3d_even.set(False)
+        a.autoscale.set(False)
+        a.xmin.set("500"); a.xmax.set("800")
+        a.ymin.set("1"); a.ymax.set("25")
+        check("typed limits", between=False)
+        a.autoscale.set(True)
+        a.cmap.set("tab10")
+        check("categorical")
+    finally:
+        a.trace_colors.set("")
+        for lab in labels:
+            a.trace_vars[lab].set(True)
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_traces_sharing_a_series_value_are_reported_once_per_set(a,
+                                                                 monkeypatch):
+    """The sheet averages them; the user is told once per distinct set of
+    shared values, and a redraw does not repeat it."""
+    from conftest import make_result
+    boxes = []
+    monkeypatch.setattr(app.messagebox, "showwarning",
+                        lambda *x, **k: boxes.append(x))
+    recs = []
+    for i, p in enumerate([1.0, 3.0, 3.0, 6.0, 9.0, 9.0]):
+        lbl = "%.2f GPa %d" % (p, i)
+        recs.append(make_result(lbl, p, pstr="%g" % p,
+                                absorb=np.linspace(0.1, 1.2, 40) + 0.1 * i))
+    a._finish_run(recs, [], "dup")
+    for r in a.results:
+        a.trace_vars[r["label"]].set(True)
+    a._warned = set(k for k in getattr(a, "_warned", set())
+                    if not str(k).startswith("wf3d_series_merge"))
+    held = _hold(a, ("wf_mode",))
+    try:
+        a.wf_mode.set("3D shape")
+        a._redraw_now()
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+        merge = [b for b in boxes if "share a" in str(b[1])]
+        assert len(merge) == 1, boxes
+        txt = merge[0][1]
+        assert txt.startswith("4 shown traces share a pressure value")
+        assert "3.00 GPa, 9.00 GPa" in txt and "\u2014" not in txt
+        log = a.log.get("1.0", "end")
+        assert log.count("share a pressure value") == 1
+        # another set of shared values is a new message
+        a.trace_vars[a.results[1]["label"]].set(False)
+        a._redraw_now()
+        quiesce(a)
+        merge = [b for b in boxes if "share a" in str(b[1])]
+        assert len(merge) == 2 and "(9.00 GPa)" in merge[1][1]
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_typed_axis_labels_follow_their_quantity_between_2d_and_3d(a):
+    _load_series(a, [1.0, 2.5, 4.0, 6.0])
+    held = _hold(a, ("wf_mode",))
+    try:
+        a.wf_mode.set("off")
+        a._redraw_now()
+        quiesce(a)
+        a.ylabel_v.set("Absorbance (OD)")
+        a._mark_label_edited(a.ylabel_v)
+        a._push_undo("typed")
+        for mode in ("3D ridge", "3D shape"):
+            a.wf_mode.set(mode)
+            a._redraw_now()
+            quiesce(a)
+            assert a.ax.get_zlabel() == "Absorbance (OD)"
+            assert a.ax.get_ylabel() == a._vlabel()
+        a.wf_mode.set("off")
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_ylabel() == "Absorbance (OD)"
+        # a series label typed in 3D is its own, and survives 2D
+        a.wf_mode.set("3D ridge")
+        a._redraw_now()
+        quiesce(a)
+        a.ylabel_v.set("P (GPa)")
+        a._mark_label_edited(a.ylabel_v)
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_ylabel() == "P (GPa)"
+        a.wf_mode.set("2D stacked")
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_ylabel() == "Absorbance (OD)"
+        a.wf_mode.set("3D shape")
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_ylabel() == "P (GPa)"
+        assert a.ax.get_zlabel() == "Absorbance (OD)"
+        # a stored state comes back as stored, in either mode
+        snap3 = a._snapshot()
+        a.wf_mode.set("off")
+        a._redraw_now()
+        quiesce(a)
+        snap2 = a._snapshot()
+        a._apply_preset_data(dict(snap3))
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+        assert (a.ax.get_ylabel(), a.ax.get_zlabel()) == ("P (GPa)",
+                                                          "Absorbance (OD)")
+        a._apply_preset_data(dict(snap2))
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_ylabel() == "Absorbance (OD)"
+        a._restore(snap3)
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+        assert (a.ax.get_ylabel(), a.ax.get_zlabel()) == ("P (GPa)",
+                                                          "Absorbance (OD)")
+        a._restore(snap2)
+        quiesce(a)
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_ylabel() == "Absorbance (OD)"
+        # an un-typed label keeps autofilling
+        a._reset_field(a.ylabel_v, "label")
+        a.wf_mode.set("3D ridge")
+        a._redraw_now()
+        quiesce(a)
+        assert a.ax.get_zlabel() == a._ydata_label()
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_measured_traces_on_the_sheet_stay_inside_its_x_range(a):
+    from conftest import make_result
+    recs = []
+    for i, (p, lo, hi) in enumerate([(0.0, 400, 900), (5.0, 450, 1000),
+                                     (10.0, 420, 800), (20.0, 380, 950)]):
+        wl = np.linspace(lo, hi, 300)
+        lbl = "%.2f GPa" % p
+        recs.append(make_result(lbl, p, pstr=lbl.split()[0], wl=wl,
+                                absorb=0.3 + 0.5 * np.exp(
+                                    -((wl - 600.0) / 50.0) ** 2)))
+    a._finish_run(recs, [], "ranges")
+    for r in a.results:
+        a.trace_vars[r["label"]].set(True)
+    held = _hold(a, ("wf_mode", "autoscale"))
+    try:
+        a.autoscale.set(True)
+        a.wf_mode.set("3D shape")
+        a._redraw_now()
+        quiesce(a)
+        x0, x1 = sorted(a.ax.get_xlim())
+        assert (x0, x1) == (450.0, 800.0)
+        marked = [ln for ln in a.ax.lines
+                  if ln.get_zorder() == a.WF3D_RIDGE_Z]
+        assert len(marked) == 4
+        for ln in marked:
+            xs = np.asarray(ln.get_data_3d()[0], float)
+            assert xs.min() >= x0 - 1e-9 and xs.max() <= x1 + 1e-9
+            assert abs(xs.min() - x0) < 1e-9 and abs(xs.max() - x1) < 1e-9
+        log = a.log.get("1.0", "end")
+        assert log.count("the sheet covers 450 to 800 nm") == 1
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)

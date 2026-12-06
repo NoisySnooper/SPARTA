@@ -118,6 +118,15 @@ if _splash_wanted(__name__, getattr(sys, "argv", None), sys.modules,
 
 import matplotlib
 matplotlib.use("TkAgg")
+# A mouse orbit of a 3D plot turns elevation and azimuth only: the camera
+# fields hold those two, so a rolled view could not be stored or redrawn.
+# Matplotlib 3.10 and later default to an arcball that also rolls; older
+# releases have no such setting and never roll.
+if "axes3d.mouserotationstyle" in matplotlib.rcParams:
+    try:
+        matplotlib.rcParams["axes3d.mouserotationstyle"] = "azel"
+    except (KeyError, ValueError):
+        pass
 import numpy as np
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
@@ -5129,12 +5138,17 @@ class App:
         if not snap:
             return
         reg = self._preset_registry()
-        for k, v in reg.items():
-            if k in snap:
-                try:
-                    v.set(snap[k])
-                except Exception as e:
-                    self._log_fault("session load: %s" % k, e)
+        # stored label fields are taken as stored for the stored mode
+        self._labels_hold = getattr(self, "_labels_hold", 0) + 1
+        try:
+            for k, v in reg.items():
+                if k in snap:
+                    try:
+                        v.set(snap[k])
+                    except Exception as e:
+                        self._log_fault("session load: %s" % k, e)
+        finally:
+            self._labels_hold -= 1
         if "_smooth" in snap:
             self.smooth_params = dict(snap["_smooth"])
         for k, val in snap.get("_traces", {}).items():
@@ -10396,6 +10410,7 @@ class App:
                 z_clip=src["z_clip"], color_range=src["color_range"],
                 color_values=src["color_values"],
                 color_ranks=src["color_ranks"], n_series=src["n_series"],
+                row_colors=src.get("row_colors"),
                 max_cells=self._wf3d_draft_cells(),
                 relief=_relief, relief_kw=_rkw,
                 underside=bool(self._safe_get(
@@ -10586,6 +10601,19 @@ class App:
         while az < -180.0:
             az += 360.0
         el = max(-90.0, min(90.0, el))
+        # the camera fields hold elevation and azimuth only, so a view the
+        # drag left rolled (a rotation style other than azel) is levelled
+        # here: the screen then shows the camera the fields store
+        try:
+            rolled = abs(float(getattr(ax, "roll", 0.0) or 0.0)) > 1e-9
+        except (TypeError, ValueError):
+            rolled = False
+        if rolled:
+            try:
+                ax.view_init(elev=el, azim=az, roll=0.0)
+                self.canvas.draw_idle()
+            except Exception:
+                pass
         try:
             same = (abs(az - float(self.wf3d_azim.get())) < 1e-6
                     and abs(el - float(self.wf3d_elev.get())) < 1e-6)
@@ -11689,6 +11717,9 @@ class App:
                       "3D shape = the ridges joined into one continuous "
                       "surface you can orbit. Keys 1 / 2 / 3 / 4.")
         self.wf_mode.trace_add("write", lambda *a: self._redraw())
+        # runs before the redraw: typed axis labels follow their quantity
+        # between a 2D and a 3D mode
+        self.wf_mode.trace_add("write", lambda *a: self._labels_follow_mode())
         # Added last so it runs first: a preset, session or settings file
         # can carry a mode this version does not draw, which reads as off.
         self.wf_mode.trace_add("write", lambda *a: self._wf_mode_known())
@@ -12776,6 +12807,10 @@ class App:
                           "%d boundary and %d non-manifold edges"
                           % (m["euler"], m["euler_expected"],
                              m["boundary_edges"], m["nonmanifold_edges"]))
+            _mtxt = self._series_merge_text(stats["grid"], shown)
+            if _mtxt:
+                self._logline("  . " + _mtxt.replace(
+                    "The 3D shape sheet", "The solid"))
             self._logline("  . %.1f x %.1f mm, %.1f mm tall on a %.1f mm "
                           "base; 1 %s = %.4g mm"
                           % (stats["size_mm"][0], stats["size_mm"][1],
@@ -17202,10 +17237,12 @@ class App:
                 _f = (r["pressure_val"] - pmin) / (pmax - pmin)
             else:
                 _f = 0.5
+            # Quantise before mirroring so a value on a step boundary
+            # lands on the bar's step (_key_cmap reverses the stepped map).
+            _fq = self._shade_frac(_f, _lv)
             if rev:
-                _f = 1.0 - _f
-            return colormaps._continuous_cmap(cmap_name)(
-                self._shade_frac(_f, _lv))
+                _fq = 1.0 - _fq
+            return colormaps._continuous_cmap(cmap_name)(_fq)
         return colormaps.color_for(cmap_name, r["pressure_val"], cmin, cmax, cr, n)
 
     # ---- defringe: one switch, the workbench's parameters -----------------
@@ -18618,20 +18655,35 @@ class App:
         k = min(int(levels) - 1, max(0, k))
         return (k + 0.5) / float(levels)
 
-    def _key_cmap(self, cmap_name):
+    def _key_cmap(self, cmap_name, n_shown=None):
         """The colormap the BAR draws: the same steps the traces got when
         Shades is discrete, the continuous map otherwise. A bar that ramps
-        smoothly over banded traces is a bar that lies."""
+        smoothly over banded traces is a bar that lies.
+
+        Reverse colormap flips the bar's colours the way _trace_color flips
+        the traces' (value runs low to high along the bar as always), so the
+        bar shows at every value the colour a trace at that value gets.
+        This is the only place the bar's reversal happens."""
         base = colormaps._continuous_cmap(cmap_name)
-        lv = self._cmap_discrete_n()
-        if not lv:
-            return base
         try:
-            from matplotlib.colors import ListedColormap
-            return ListedColormap([base(self._shade_frac(
-                (k + 0.5) / float(lv), lv)) for k in range(int(lv))])
-        except Exception:
-            return base
+            rev = bool(self.cmap_rev.get())
+        except (AttributeError, tk.TclError):
+            rev = False
+        lv = self._cmap_discrete_n(n_shown)
+        out = base
+        if lv:
+            try:
+                from matplotlib.colors import ListedColormap
+                out = ListedColormap([base(self._shade_frac(
+                    (k + 0.5) / float(lv), lv)) for k in range(int(lv))])
+            except Exception:
+                out = base
+        if rev:
+            try:
+                out = out.reversed()
+            except Exception:
+                pass
+        return out
 
     def _color_overrides(self):
         """{trace label: colour} the user set by hand.
@@ -18983,6 +19035,145 @@ class App:
                     _l.set_clip_on(False)
                     _l.set_zorder(self.WF3D_RIDGE_Z)
 
+    def _series_merge_text(self, grid, shown, ypos=None):
+        """The sentence that says the sheet averaged traces sharing one
+        series value, or '' when it did not."""
+        meta = getattr(grid, "meta", None) or {}
+        if not meta.get("series_values_merged"):
+            return ""
+        mv = meta.get("merged_values") or []
+        pv = [float(r["pressure_val"]) for r in shown]
+        if ypos is not None:
+            pos = np.asarray(ypos, dtype=float)
+            vals = sorted(set(pv[i] for i in range(len(pv))
+                              if any(abs(pos[i] - m) <= 1e-9 * max(1.0, abs(m))
+                                     for m in mv)))
+        else:
+            vals = sorted(set(float(m) for m in mv))
+        if not vals:
+            return ""
+        n = sum(1 for v in pv if any(abs(v - w) <= 1e-9 * max(1.0, abs(w))
+                                     for w in vals))
+        nm = self._vname()
+        if len(nm) > 1 and not nm.isupper():
+            nm = nm[:1].lower() + nm[1:]
+        return ("%d shown traces share a %s value with another one (%s). "
+                "The 3D shape sheet shows their average there. The measured "
+                "traces drawn on it are unchanged. Untick one of each pair "
+                "to see the other alone."
+                % (n, nm, ", ".join(self._vfmt(v) for v in vals)))
+
+    def _note_sheet_range(self, grid, sheet_src, unit):
+        """One log line per distinct shared range when the sheet covers
+        clearly less X than the widest shown trace (more than 1 % of that
+        trace's range): the sheet spans only what every trace shares."""
+        spans = [float(np.nanmax(xx) - np.nanmin(xx))
+                 for xx, _zz in sheet_src if len(xx) >= 2]
+        if not spans:
+            return
+        wide = max(spans)
+        x0, x1 = float(grid.x[0]), float(grid.x[-1])
+        if not wide > 0 or (wide - abs(x1 - x0)) <= 0.01 * wide:
+            return
+        key = (round(min(x0, x1), 9), round(max(x0, x1), 9), str(unit))
+        seen = getattr(self, "_sheet_range_noted", None)
+        if seen is None:
+            seen = self._sheet_range_noted = set()
+        if key in seen:
+            return
+        seen.add(key)
+        self._logline("3D shape: the sheet covers %.6g to %.6g %s, the "
+                      "range every shown trace shares; the measured traces "
+                      "on it are cut to that range."
+                      % (min(x0, x1), max(x0, x1),
+                         {"wl": "nm", "wn": "cm-1", "ev": "eV"}.get(
+                             str(unit), str(unit))))
+
+    def _note_series_merge(self, grid, shown, ypos):
+        """Tell the user, once per distinct set of shared series values per
+        session, that the sheet averaged the traces at those values: one
+        warning dialog and one log line, never one per redraw."""
+        txt = self._series_merge_text(grid, shown, ypos)
+        if not txt:
+            return
+        mv = (getattr(grid, "meta", None) or {}).get("merged_values") or []
+        key = "wf3d_series_merge:" + ",".join("%.9g" % float(v) for v in mv)
+        if key in getattr(self, "_warned", ()):
+            return
+        self._warn_once(key, "3D shape", txt)
+
+    def _surface_row_colors(self, gy, ypos, shown, cmap_name, basis=None):
+        """(len(gy), 4) base colour of every row of the 3D shape sheet,
+        before relief shading.
+
+        gy are the sheet's row positions and ypos the shown traces' own
+        positions (both display coordinates; rank positions under Even
+        rank spacing).
+          * A row on a measured trace's position takes that trace's
+            _trace_color exactly: override, Lock colours, Reverse, Shades,
+            categorical maps all included. Several shown traces at one
+            position: the first one's colour.
+          * Between two measured rows, a continuous map with no override
+            on either neighbour is evaluated at the row's own series value
+            (so the sheet agrees with the colorbar), on the same quantised
+            step the traces and the bar use when Shades is discrete.
+          * A categorical map, or a gap next to an overridden trace, blends
+            linearly in RGB between the two neighbouring traces' colours."""
+        from matplotlib.colors import to_rgba
+        gy = np.asarray(gy, dtype=float)
+        if basis is None:
+            basis = self._color_basis(shown)
+        yp = np.asarray(ypos, dtype=float)
+        span = float(yp.max() - yp.min()) if yp.size else 0.0
+        tol = 1e-9 * max(1.0, abs(span))
+        uy, ui = [], []
+        for i, yv in enumerate(yp):
+            if uy and abs(yv - uy[-1]) <= tol:
+                continue
+            uy.append(float(yv))
+            ui.append(i)
+        tcol = np.array([to_rgba(self._trace_color(shown[i], cmap_name,
+                                                   shown, basis))
+                         for i in ui], dtype=float)
+        if len(ui) == 1 or gy.size == 0:
+            return np.repeat(tcol[:1], gy.size, axis=0)
+        uyv = np.asarray(uy, dtype=float)
+        uv = np.asarray([shown[i]["pressure_val"] for i in ui], dtype=float)
+        ovr = np.array([self._color_override(shown[i]["label"]) is not None
+                        for i in ui], dtype=bool)
+        k = np.clip(np.searchsorted(uyv, gy, side="right") - 1,
+                    0, uyv.size - 2)
+        y0, y1 = uyv[k], uyv[k + 1]
+        t = np.clip((gy - y0) / np.where(y1 > y0, y1 - y0, 1.0), 0.0, 1.0)
+        out = (1.0 - t)[:, None] * tcol[k] + t[:, None] * tcol[k + 1]
+        if not colormaps.is_categorical(cmap_name):
+            use_map = ~(ovr[k] | ovr[k + 1])
+            if use_map.any():
+                _rank, n, (pmin, pmax) = basis[0]
+                vals = np.interp(gy, uyv, uv)
+                if pmax > pmin:
+                    f = (vals - pmin) / (pmax - pmin)
+                else:
+                    f = np.full(gy.shape, 0.5)
+                # Quantise before mirroring so a value on a step boundary
+                # lands on the bar's step.
+                lv = self._cmap_discrete_n(n)
+                if lv:
+                    f = np.array([self._shade_frac(fi, lv) for fi in f])
+                else:
+                    f = np.clip(f, 0.0, 1.0)
+                if self.cmap_rev.get():
+                    f = 1.0 - f
+                mc = np.asarray(colormaps._continuous_cmap(cmap_name)(f),
+                                dtype=float)
+                out[use_map] = mc[use_map]
+        j = np.clip(np.searchsorted(uyv, gy), 0, uyv.size - 1)
+        jm = np.clip(j - 1, 0, uyv.size - 1)
+        near = np.where(np.abs(uyv[jm] - gy) < np.abs(uyv[j] - gy), jm, j)
+        exact = np.abs(uyv[near] - gy) <= tol
+        out[exact] = tcol[near[exact]]
+        return out
+
     def _sync_stl_rows(self):
         """Show the divider's own rows only while the divider is picked.
         They repack BEFORE the export button, so the section keeps its
@@ -19005,7 +19196,8 @@ class App:
                 pass
 
     def _legend_or_colorbar(self, entries, cmap_name, pmin, pmax,
-                            ScalarMappable, Normalize, extra=None):
+                            ScalarMappable, Normalize, extra=None,
+                            n_basis=None):
         continuous = not colormaps.is_categorical(cmap_name)
         # A per-trace legend on a continuous (pressure-mapped) colormap with
         # many traces is unpublishable and hides the data; a colorbar is the
@@ -19021,7 +19213,7 @@ class App:
         # measure it and step the key past it.
         if (self.colorbar_on.get() and continuous) or auto_cbar:
             sm = ScalarMappable(norm=Normalize(pmin, pmax),
-                                cmap=self._key_cmap(cmap_name))
+                                cmap=self._key_cmap(cmap_name, n_basis))
             sm.set_array([])
             _ckw = self._cbar_kwargs()
             _cxy = self._xy_custom("cbar")
@@ -20732,6 +20924,49 @@ class App:
                 var.set(s)
                 self._tick_autofill[str(var)] = s
 
+    def _labels_follow_mode(self):
+        """Keep typed axis labels on their quantity across 2D <-> 3D.
+
+        Y is the value (absorbance) in 2D and the series axis in 3D, where
+        the value is Z. So the 2D Y label and the 3D Z label are one label,
+        the 3D Y (series) label is its own and is remembered while a 2D mode
+        is shown, and X (spectral) is shared. The typed-or-not flags move
+        with the texts, so an un-typed label keeps autofilling.
+
+        While a session, preset, undo/redo step or dataset tab is being
+        applied the stored fields are taken as stored for the stored mode:
+        only the flags follow the mode then. Thickness mode keeps its own
+        labels and is left alone."""
+        try:
+            dim = "3d" if self.wf_mode.get() in WF_3D else "2d"
+        except (AttributeError, tk.TclError):
+            return
+        old = getattr(self, "_label_dim", "2d")
+        self._label_dim = dim
+        if old == dim or not hasattr(self, "_label_edited"):
+            return
+        try:
+            if self.mode.get() == "thickness":
+                return
+        except (AttributeError, tk.TclError):
+            pass
+        held = (getattr(self, "_restoring", False)
+                or getattr(self, "_labels_hold", 0))
+        ed = self._label_edited
+        mem_t, mem_f = getattr(self, "_series_label", ("", False))
+        if dim == "3d":
+            if not held:
+                self.zlabel_v.set(self.ylabel_v.get())
+                self.ylabel_v.set(mem_t)
+            ed["zlabel"] = ed.get("ylabel", False)
+            ed["ylabel"] = bool(mem_f)
+        else:
+            self._series_label = ((self.ylabel_v.get() if not held
+                                   else mem_t), ed.get("ylabel", False))
+            if not held:
+                self.ylabel_v.set(self.zlabel_v.get())
+            ed["ylabel"] = ed.get("zlabel", False)
+
     def _mark_label_edited(self, var):
         self._label_edited[self._label_keys[str(var)]] = True
 
@@ -21268,31 +21503,69 @@ class App:
         ln._sparta_bi = tw
         return ln
 
-    @classmethod
-    def _wf3d_rank_lines(cls, items, xmid, zmid, M):
-        """Give the traces-only ridge lines zorders far to near for the
-        projection M. items are (y, base line, overlay or None). The sort
-        key is the projected depth of each trace's y plane, the same
-        quantity the filled ridges sort by (larger is farther). Zorders go
-        by rank, not raw depth, inside the WF3D_TRACE_Z band, and a bicolor
-        overlay sits one step above its own base and one step below the
-        next nearer trace. Returns the item indices far to near."""
+    @staticmethod
+    def _wf3d_eye_order(ys, xmid, zmid, M):
+        """Paint order for parallel planes y = const, far to near.
+
+        Returns (order, keys): `order` lists the indices of `ys` far to
+        near, `keys` gives each index a projected depth (larger is
+        farther) to sort collections by.
+
+        With a perspective camera the planes go by their distance from the
+        eye, |y - y_eye|, farthest first: a plane can only hide one on the
+        same side of the eye and nearer to it, and two planes on opposite
+        sides never overlap, so this is right wherever the eye sits, inside
+        the series range included (azimuth 0 / 180, Side, Top). The keys
+        handed out are the planes' own centre depths, the same set the
+        other collections in the scene are compared against, given again
+        in that order. An orthographic camera keeps the projected depth,
+        which is already monotonic in y there."""
         from mpl_toolkits.mplot3d import proj3d as _proj3d
-        n = len(items)
-        if not n:
-            return []
-        keys = []
-        for i, (yv, _b, _o) in enumerate(items):
+        n = len(ys)
+        depth = []
+        for yv in ys:
             try:
                 d = float(_proj3d.proj_transform(xmid, yv, zmid, M)[2])
             except Exception:
                 d = float("nan")
-            # a trace with no finite depth goes last; ties keep their order
-            if np.isfinite(d):
-                keys.append((0, -d, i))
-            else:
-                keys.append((1, 0.0, i))
-        order = [k[2] for k in sorted(keys)]
+            depth.append(d)
+        h = export3d.eye_from_proj(M)
+        persp = h is not None and h[3] != 0 and np.isfinite(h).all()
+        fin = [i for i in range(n) if np.isfinite(depth[i])]
+        bad = [i for i in range(n) if not np.isfinite(depth[i])]
+        if persp:
+            ye = float(h[1])
+            order = sorted(fin, key=lambda i: (-abs(float(ys[i]) - ye), i))
+        else:
+            order = sorted(fin, key=lambda i: (-depth[i], i))
+        pool = sorted((depth[i] for i in fin), reverse=True)
+        # strictly decreasing far to near: at azimuth 0 / 180 every plane
+        # centre has the same depth, and a tie would hand the order back to
+        # the order the walls were added in
+        for j in range(len(pool) - 2, -1, -1):
+            if not pool[j] > pool[j + 1]:
+                pool[j] = float(np.nextafter(pool[j + 1], np.inf))
+        keys = {}
+        for j, i in enumerate(order):
+            keys[i] = pool[j]
+        for i in bad:
+            keys[i] = float("nan")
+        return order + bad, keys
+
+    @classmethod
+    def _wf3d_rank_lines(cls, items, xmid, zmid, M):
+        """Give the traces-only ridge lines zorders far to near for the
+        projection M. items are (y, base line, overlay or None). The order
+        is _wf3d_eye_order's, the one the filled ridges paint in. Zorders
+        go by rank inside the WF3D_TRACE_Z band, and a bicolor overlay sits
+        one step above its own base and one step below the next nearer
+        trace. Returns the item indices far to near (a trace with no
+        finite depth goes last)."""
+        n = len(items)
+        if not n:
+            return []
+        order, _keys = cls._wf3d_eye_order([it[0] for it in items],
+                                           xmid, zmid, M)
         W = cls.WF3D_TRACE_Z_BAND
         step = W / (2 * n + 2)
         lo = cls.WF3D_TRACE_Z_TOP - W
@@ -21304,29 +21577,174 @@ class App:
                 over.set_zorder(z + step)
         return order
 
-    def _wf3d_depth_order_lines(self, ax, items, xmid, zmid):
-        """Re-rank the traces-only ridge lines on EVERY draw of ax.
+    def _wf3d_on_draw(self, ax, name, fn):
+        """Run fn(ax) before EVERY draw of ax, under `name`.
 
-        Wraps ax.draw on the instance once, so the order follows each
-        camera the axes is rendered from: canvas draws, mouse orbit, typed
-        or preset views, savefig and the clipboard copy alike. The 3D axes
-        is rebuilt on every redraw, so the wrap never stacks. Anything that
-        goes wrong while ranking leaves the zorders alone and still draws."""
+        Wraps ax.draw on the instance once, so whatever the camera decides
+        is decided again for each render of the axes: canvas draws, a mouse
+        orbit, typed or preset views, savefig and the clipboard copy alike.
+        The 3D axes is rebuilt on every redraw, so the wrap never stacks;
+        registering a name again replaces its function. A hook that fails
+        leaves its artists as they are and the axes still draws."""
+        hooks = getattr(ax, "_sparta_predraw", None)
+        if hooks is None:
+            hooks = {}
+            ax._sparta_predraw = hooks
+            _draw = ax.draw
+
+            def draw(*args, **kwargs):
+                for f in list(hooks.values()):
+                    try:
+                        f(ax)
+                    except Exception:
+                        pass
+                return _draw(*args, **kwargs)
+            ax.draw = draw
+        hooks[name] = fn
+
+    def _wf3d_depth_order_lines(self, ax, items, xmid, zmid):
+        """Re-rank the traces-only ridge lines on every draw of ax."""
         ax._sparta_depth_lines = (list(items), float(xmid), float(zmid))
-        if getattr(ax, "_sparta_depth_hooked", False):
-            return
-        ax._sparta_depth_hooked = True
-        _draw = ax.draw
         rank = self._wf3d_rank_lines
 
-        def draw(*args, **kwargs):
-            try:
-                its, xm, zm = ax._sparta_depth_lines
-                rank(its, xm, zm, ax.get_proj())
-            except Exception:
-                pass
-            return _draw(*args, **kwargs)
-        ax.draw = draw
+        def _lines(axx):
+            its, xm, zm = axx._sparta_depth_lines
+            rank(its, xm, zm, axx.get_proj())
+        self._wf3d_on_draw(ax, "lines", _lines)
+
+    def _wf3d_depth_order_walls(self, ax, walls, xmid, zmid):
+        """Sort keys for the ridge walls (and their raw ghosts), from the
+        live camera on every draw of ax. walls are Poly3DCollections
+        carrying _ridge_y; a ghost shares its ridge's key and was added
+        first, so it stays under its own ridge."""
+        ax._sparta_depth_walls = (list(walls), float(xmid), float(zmid))
+
+        def _walls(axx):
+            pcs, xm, zm = axx._sparta_depth_walls
+            ys = sorted(set(float(pc._ridge_y) for pc in pcs))
+            _order, keys = self._wf3d_eye_order(ys, xm, zm, axx.get_proj())
+            kmap = {ys[i]: keys[i] for i in range(len(ys))}
+            for pc in pcs:
+                pc._sparta_key = kmap.get(float(pc._ridge_y))
+        self._wf3d_on_draw(ax, "walls", _walls)
+
+    @staticmethod
+    def _wf3d_frame_layout(xl, yl, zl, azim, grp, open_front, axes_want):
+        """Which box-frame edges to draw and which carry the tick axes, for
+        a camera at azimuth `azim` (degrees).
+
+        Returns (edges, axis_segs). edges lists all twelve box edges in a
+        fixed order as ((a, b), drawn, group); axis_segs lists the
+        tick-axis segments.
+        'open front' skips the three edges meeting at the corner nearest
+        the viewer, so nothing sits between the eye and the data."""
+        import itertools
+        import math as _m
+        bx0, bx1 = xl
+        by0, by1 = yl
+        bz0, bz1 = zl
+        az = _m.radians(float(azim))
+        near = (bx1 if _m.cos(az) >= 0 else bx0,
+                by1 if _m.sin(az) >= 0 else by0,
+                bz1)
+        corners = [(cx, cy, cz) for cx in (bx0, bx1)
+                   for cy in (by0, by1) for cz in (bz0, bz1)]
+        nxv, nyv = near[0], near[1]
+        fyv = by0 if nyv == by1 else by1
+        axes3 = {
+            frozenset(((bx0, nyv, bz0), (bx1, nyv, bz0))),
+            frozenset(((nxv, by0, bz0), (nxv, by1, bz0))),
+            frozenset(((nxv, fyv, bz0), (nxv, fyv, bz1)))}
+        edges, axis_segs = [], []
+        for ia, ib in itertools.combinations(range(8), 2):
+            a, b = corners[ia], corners[ib]
+            if sum(((ia >> k) & 1) != ((ib >> k) & 1) for k in range(3)) != 1:
+                continue
+            if (ia & 1) != (ib & 1):
+                g = "posts"
+            elif ia & 1:
+                g = "top"
+            else:
+                g = "floor"
+            _in_axes = axes_want and frozenset((a, b)) in axes3
+            show = bool(grp.get(g)) or _in_axes
+            if show and open_front and near in (a, b) and not _in_axes:
+                show = False
+            if _in_axes:
+                axis_segs.append([a, b])
+                show = False
+            edges.append(((a, b), show, g))
+        return edges, axis_segs
+
+    def _wf3d_frame_artists(self, ax, fcol, slw, grp, open_front,
+                            axes_want):
+        """Put the Box frame on ax and keep it on the right edges.
+
+        Matplotlib omits box edges depending on the view, so the frame is
+        drawn here: twelve edge lines, shown or hidden per the Box frame
+        mode, and the tick-axis lines as one Line3DCollection. Which edges
+        those are depends on the camera, so they are decided again before
+        every draw of the axes from the axes' live limits and azimuth: a
+        slider, the arrow keys, a mouse orbit, a preset and savefig all get
+        the frame a rebuild at that angle gets.
+
+        The tick-axis lines are coplanar with the extreme ridge walls, and
+        with computed_zorder the ridge collections sort above plain Line3D
+        artists, so as Line3D they would be occluded. As a collection they
+        go through the depth sort, and their key puts them in front."""
+        from mpl_toolkits.mplot3d.art3d import Line3DCollection
+        xl, yl, zl = ax.get_xlim(), ax.get_ylim(), ax.get_zlim()
+        edges, segs = self._wf3d_frame_layout(
+            xl, yl, zl, float(ax.azim), grp, open_front, axes_want)
+        # one line per edge the mode can ever draw (its group is on); the
+        # camera only decides which of them show
+        lines = []
+        for (a, b), show, g in edges:
+            if not grp.get(g):
+                lines.append(None)
+                continue
+            ln, = ax.plot3D([a[0], b[0]], [a[1], b[1]], [a[2], b[2]],
+                            color=fcol, lw=slw, zorder=1e4)
+            ln.set_visible(show)
+            ln._sparta_vis = show
+            lines.append(ln)
+        lc = None
+        if axes_want:
+            lc = Line3DCollection(segs or [[(xl[0], yl[0], zl[0])] * 2],
+                                  colors=fcol, linewidths=slw, zorder=1e4)
+            lc.set_clip_on(False)
+            _base_proj = lc.do_3d_projection
+
+            def _axes_front(*_a, **_k):
+                _base_proj(*_a, **_k)
+                return -1e9
+            lc.do_3d_projection = _axes_front
+            lc._sparta_vis = True
+            ax.add_collection3d(lc)
+        layout = self._wf3d_frame_layout
+
+        def _frame(axx):
+            xl2, yl2, zl2 = axx.get_xlim(), axx.get_ylim(), axx.get_zlim()
+            ed, sg = layout(xl2, yl2, zl2, float(axx.azim), grp,
+                            open_front, axes_want)
+            # an artist something else has hidden or shown since the
+            # last draw (a figure export, a caller hiding the chrome) is
+            # left as it is
+            for ln, ((a, b), show, _g) in zip(lines, ed):
+                if ln is None:
+                    continue
+                ln.set_data_3d([a[0], b[0]], [a[1], b[1]], [a[2], b[2]])
+                if ln.get_visible() == ln._sparta_vis:
+                    ln.set_visible(show)
+                    ln._sparta_vis = show
+            axx._sparta_frame["axis_segs"] = sg
+            if lc is not None:
+                lc.set_segments(sg)
+                if lc.get_visible() == lc._sparta_vis:
+                    lc.set_visible(bool(sg))
+                    lc._sparta_vis = bool(sg)
+        ax._sparta_frame = {"lines": lines, "axes": lc, "axis_segs": segs}
+        self._wf3d_on_draw(ax, "frame", _frame)
 
     def _is_d(self, r):
         """This trace is a decompression one AND the D style is switched
@@ -21554,7 +21972,8 @@ class App:
             _mask = self._draw_mask(self.ax,
                                     *self._mask_for(shown, unit, _srec))
         self._legend_or_colorbar(entries, cmap_name, pmin, pmax,
-                                 ScalarMappable, Normalize, extra=_mask)
+                                 ScalarMappable, Normalize, extra=_mask,
+                                 n_basis=len(_cbase))
         self._fast_note(_tracks, _lw_extra)
 
     # how many interpolated 3D sheets to keep: enough to flip between a
@@ -21808,6 +22227,8 @@ class App:
                     _surf = self._surface_for(sheet_src, ypos, shown, unit,
                                               chan, use_sm, 0, zlog,
                                               crop=crop_x)
+                    if _surf is not None:
+                        self._note_series_merge(_surf, shown, ypos)
                     if _surf is not None and crop_y is not None:
                         _surf = export3d.crop_grid_y(_surf, crop_y[0],
                                                      crop_y[1])
@@ -21826,13 +22247,16 @@ class App:
             # translucent one shows its own far side through its near side,
             # which reads as a moire of the draw grid and nothing else.
             _box_aspect = self._surf_box_aspect(even, wf_step)
+            # every row's base colour follows the traces' own colour rules
+            _rowcol = self._surface_row_colors(_surf.y, ypos, shown,
+                                               cmap_name, _basis)
             _surf_art = export3d.surface_artists(
                 self.ax, _surf, cmap_name, rev=rev,
                 z_clip=(zlo, zhi), color_range=(pmin, pmax),
                 color_values=np.interp(_surf.y, ypos, pvals),
                 color_ranks=np.rint(
                     np.interp(_surf.y, ypos, np.arange(n))).astype(int),
-                n_series=n,
+                n_series=n, row_colors=_rowcol,
                 max_cells=self._surface_max_cells(),
                 relief=bool(self.wf3d_surf_relief.get()),
                 # light the shape the eye actually sees: the same box
@@ -21853,8 +22277,22 @@ class App:
             # series values, so real data reads as real data.
             if bool(self._safe_get(getattr(self, "wf3d_surf_ridges", None),
                                    True)):
-                self._surface_marked_ridges(shown, ridges, ypos, zlo, zhi,
+                # the sheet spans only the X range every shown trace
+                # shares, so the measured traces are cut flush to it
+                _sx0, _sx1 = float(_surf.x[0]), float(_surf.x[-1])
+                _marked = []
+                for (_xs, _zs), _rr in zip(sheet_src, ridges):
+                    # a trace already inside the sheet keeps its own
+                    # thinned samples untouched
+                    if not len(_rr[0]) or (np.nanmin(_xs) >= _sx0
+                                           and np.nanmax(_xs) <= _sx1):
+                        _marked.append(_rr)
+                        continue
+                    _marked.append(_dec(*export3d.crop_trace_x(
+                        _xs, _zs, _sx0, _sx1)))
+                self._surface_marked_ridges(shown, _marked, ypos, zlo, zhi,
                                             cmap_name, lw, _basis)
+            self._note_sheet_range(_surf, sheet_src, unit)
             # say so when the picture is not the interpolation that was
             # asked for -- silently degrading is what the meta exists to
             # prevent (a 3-trace series cannot carry a cubic)
@@ -21868,7 +22306,8 @@ class App:
                 "color_values": np.interp(_surf.y, ypos, pvals),
                 "color_ranks": np.rint(
                     np.interp(_surf.y, ypos, np.arange(n))).astype(int),
-                "n_series": n, "mode": self.wf_mode.get(),
+                "n_series": n, "row_colors": _rowcol,
+                "mode": self.wf_mode.get(),
                 # the draft hillshades from the same box aspect as the
                 # full sheet, so the light does not move mid-drag
                 "box_aspect": _box_aspect,
@@ -21898,18 +22337,28 @@ class App:
                 except Exception:
                     _ergb = (0, 0, 0)
             edgecol = (_ergb[0], _ergb[1], _ergb[2], _ealpha)
-            # Force strictly monotonic-in-y draw order. matplotlib sorts each
-            # collection by its vertex-AVERAGE depth, which tall/spiky ridges
-            # throw off (back walls overpaint front ones at some angles). We
-            # override the sort key with the ridge's y-plane centroid depth
-            # (affine in y, so always correctly ordered as the view rotates).
+            # matplotlib sorts each collection by its own vertex depth, which
+            # tall or spiky ridges throw off (back walls overpaint front
+            # ones). Each wall sorts by a key worked out for its y plane
+            # from the live camera before every draw instead
+            # (_wf3d_depth_order_walls: far to near by distance from the
+            # eye, which stays right when the eye is inside the series
+            # range); the plane-centre depth is the fallback.
+            _walls = []
+
             def _tag_depth(pc, yc):
                 base = pc.do_3d_projection
+
                 def _proj(*a, **k):
                     base(*a, **k)
-                    _, _, zs = _proj3d.proj_transform(_xmid, yc, _zmid, pc.axes.M)
+                    key = getattr(pc, "_sparta_key", None)
+                    if key is not None and np.isfinite(key):
+                        return key
+                    _, _, zs = _proj3d.proj_transform(_xmid, yc, _zmid,
+                                                      pc.axes.M)
                     return zs
                 pc.do_3d_projection = _proj
+                _walls.append(pc)
             for rank, (r, (x, z)) in enumerate(zip(shown, ridges)):
                 if len(x) < 2:
                     continue
@@ -21950,6 +22399,7 @@ class App:
                 pc._ridge_y = yv
                 _tag_depth(pc, yv)
                 self.ax.add_collection3d(pc)
+            self._wf3d_depth_order_walls(self.ax, _walls, _xmid, _zmid)
             # typed limits can leave no ridge at all: the box then keeps
             # the typed limits set below
             _spans = [xx for xx, _ in ridges if len(xx)]
@@ -22191,21 +22641,10 @@ class App:
                      if getattr(self, "wf3d_frame", None) is not None
                      else "open front")
             if fmode != "none":
-                import itertools
-                import math as _m
-                (bx0, bx1) = self.ax.get_xlim()
-                (by0, by1) = self.ax.get_ylim()
-                (bz0, bz1) = self.ax.get_zlim()
                 try:
                     slw = float(self.wf3d_frame_lw.get())
                 except (ValueError, tk.TclError, AttributeError):
                     slw = 0.8
-                az = _m.radians(float(self.wf3d_azim.get()))
-                near = (bx1 if _m.cos(az) >= 0 else bx0,
-                        by1 if _m.sin(az) >= 0 else by0,
-                        bz1)
-                corners = [(cx, cy, cz) for cx in (bx0, bx1)
-                           for cy in (by0, by1) for cz in (bz0, bz1)]
                 grp = {"floor": True, "posts": True, "top": True}
                 open_front = fmode == "open front"
                 axes_want = False
@@ -22222,62 +22661,14 @@ class App:
                     grp["top"] = self.wf3d_fr_top.get()
                     open_front = self.wf3d_fr_open.get()
                     axes_want = self.wf3d_fr_axes.get()
-                nxv, nyv = near[0], near[1]
-                fxv = bx0 if nxv == bx1 else bx1
-                fyv = by0 if nyv == by1 else by1
-                axes3 = {
-                    frozenset(((bx0, nyv, bz0), (bx1, nyv, bz0))),
-                    frozenset(((nxv, by0, bz0), (nxv, by1, bz0))),
-                    frozenset(((nxv, fyv, bz0), (nxv, fyv, bz1)))}
                 _shade = (self.wf3d_frame_color.get()
                           if getattr(self, "wf3d_frame_color", None)
                           is not None else "auto")
                 fcol = {"black": "#1a1a1a", "dark gray": "#555555",
                         "gray": "#999999", "light gray": "#cccccc",
                         "white": "#ffffff"}.get(_shade, acol)
-                _axis_segs = []
-                for a, b in itertools.combinations(corners, 2):
-                    if sum(pa != pb for pa, pb in zip(a, b)) != 1:
-                        continue
-                    if a[2] != b[2]:
-                        g = "posts"
-                    elif a[2] == bz1:
-                        g = "top"
-                    else:
-                        g = "floor"
-                    _eset = frozenset((a, b))
-                    _in_axes = axes_want and _eset in axes3
-                    if not (grp[g] or _in_axes):
-                        continue
-                    if open_front and near in (a, b) and not _in_axes:
-                        continue
-                    if _in_axes:
-                        _axis_segs.append([a, b])
-                        continue
-                    self.ax.plot3D([a[0], b[0]], [a[1], b[1]],
-                                   [a[2], b[2]], color=fcol, lw=slw,
-                                   zorder=1e4)
-                # The three tick-axis lines are coplanar with the extreme
-                # ridge walls, and with computed_zorder (True) the ridge
-                # collections always sort above plain Line3D artists, so
-                # the walls occluded them. Draw the tick axes as ONE
-                # Line3DCollection instead: collections have
-                # do_3d_projection, so the same front-sort trick the ridges
-                # use (_tag_depth) genuinely applies. Ridge stacking is
-                # untouched; ordinary box edges keep depth-sorting.
-                if _axis_segs:
-                    from mpl_toolkits.mplot3d.art3d import Line3DCollection
-                    _lc = Line3DCollection(_axis_segs, colors=fcol,
-                                           linewidths=slw, zorder=1e4)
-                    _lc.set_clip_on(False)
-                    _base_proj = _lc.do_3d_projection
-
-                    def _axes_front(*_a, **_k):
-                        _base_proj(*_a, **_k)
-                        return -1e9
-
-                    _lc.do_3d_projection = _axes_front
-                    self.ax.add_collection3d(_lc)
+                self._wf3d_frame_artists(self.ax, fcol, slw, grp,
+                                         bool(open_front), bool(axes_want))
         except Exception:
             pass
         yaspect = 1.2
@@ -22310,7 +22701,7 @@ class App:
             from matplotlib.cm import ScalarMappable
             from matplotlib.colors import Normalize
             sm = ScalarMappable(norm=Normalize(pmin, pmax),
-                                cmap=self._key_cmap(cmap_name))
+                                cmap=self._key_cmap(cmap_name, len(_cbase)))
             sm.set_array([])
             ckw = self._cbar_kwargs()
             loc = ckw.get("location", "right")
@@ -22386,23 +22777,45 @@ class App:
     def _wf3d_aligned_labels(self, xloc, xtext, yloc, ytext, tcol):
         """X pos / Y pos support for the 3D ridge. Matplotlib has no
         along-axis alignment for 3D labels, so an off-center choice draws
-        the label as data-space text at the chosen end of its axis (the
-        position re-projects with the camera; rotation is computed from
-        the current view)."""
-        import math as _m
-        from mpl_toolkits.mplot3d import proj3d
+        the label as data-space text at the chosen end of its axis. Which
+        box edge it sits beside and its rotation depend on the camera, so
+        both are worked out again before every draw of the axes."""
         try:
             fs = int(self.label_fs.get())
         except (ValueError, tk.TclError):
             fs = 10
-        x0, x1 = self.ax.get_xlim()
-        y0, y1 = self.ax.get_ylim()
-        z0, _z1 = self.ax.get_zlim()
-        az = _m.radians(float(self.wf3d_azim.get()))
+        ax = self.ax
+        tx = ty = None
+        if xloc in ("left", "right"):
+            tx = ax.text(0.0, 0.0, 0.0, xtext, fontsize=fs, color=tcol,
+                         ha="center", va="center", rotation_mode="anchor",
+                         clip_on=False)
+        if yloc in ("bottom", "top"):
+            ty = ax.text(0.0, 0.0, 0.0, ytext, fontsize=fs, color=tcol,
+                         ha="center", va="center", rotation_mode="anchor",
+                         clip_on=False)
+        if tx is None and ty is None:
+            return
+        place = self._wf3d_aligned_place
+
+        def _labels(axx):
+            place(axx, tx, xloc, ty, yloc)
+        _labels(ax)
+        self._wf3d_on_draw(ax, "aligned_labels", _labels)
+
+    @staticmethod
+    def _wf3d_aligned_place(ax, tx, xloc, ty, yloc):
+        """Position and rotate the along-axis labels for ax's live camera."""
+        import math as _m
+        from mpl_toolkits.mplot3d import proj3d
+        x0, x1 = ax.get_xlim()
+        y0, y1 = ax.get_ylim()
+        z0, _z1 = ax.get_zlim()
+        az = _m.radians(float(ax.azim))
         ny = y1 if _m.sin(az) >= 0 else y0    # the x-axis label edge
         nx = x1 if _m.cos(az) >= 0 else x0    # the y-axis label edge
         try:
-            M = self.ax.get_proj()
+            M = ax.get_proj()
         except Exception:
             M = None
 
@@ -22420,20 +22833,24 @@ class App:
                 return a
             except Exception:
                 return 0.0
-        if xloc in ("left", "right"):
+
+        def _put(t, xyz, rot):
+            try:
+                t.set_position_3d(xyz)
+            except AttributeError:
+                t.set_position((xyz[0], xyz[1]))
+                t._z = xyz[2]
+            t.set_rotation(rot)
+        if tx is not None:
             f = 0.14 if xloc == "left" else 0.86
             oy = ny + (0.36 if ny == y1 else -0.36) * (y1 - y0)
-            self.ax.text(x0 + f * (x1 - x0), oy, z0, xtext,
-                         fontsize=fs, color=tcol, ha="center", va="center",
-                         rotation=_rot((x0, ny, z0), (x1, ny, z0)),
-                         rotation_mode="anchor", clip_on=False)
-        if yloc in ("bottom", "top"):
+            _put(tx, (x0 + f * (x1 - x0), oy, z0),
+                 _rot((x0, ny, z0), (x1, ny, z0)))
+        if ty is not None:
             f = 0.14 if yloc == "bottom" else 0.86
             ox = nx + (0.30 if nx == x1 else -0.30) * (x1 - x0)
-            self.ax.text(ox, y0 + f * (y1 - y0), z0, ytext,
-                         fontsize=fs, color=tcol, ha="center", va="center",
-                         rotation=_rot((nx, y0, z0), (nx, y1, z0)),
-                         rotation_mode="anchor", clip_on=False)
+            _put(ty, (ox, y0 + f * (y1 - y0), z0),
+                 _rot((nx, y0, z0), (nx, y1, z0)))
 
     def _draw_wf3d_guides(self, unit, zlog, fallback_color):
         """Render the 2D reference markers as translucent planes in the 3D box:
@@ -24581,12 +24998,17 @@ class App:
 
     def _apply_preset_data(self, data):
         reg = self._preset_registry()
-        for k, v in reg.items():
-            if k in data:
-                try:
-                    v.set(data[k])
-                except Exception as e:
-                    self._log_fault("preset load: %s" % k, e)
+        # stored label fields are taken as stored for the stored mode
+        self._labels_hold = getattr(self, "_labels_hold", 0) + 1
+        try:
+            for k, v in reg.items():
+                if k in data:
+                    try:
+                        v.set(data[k])
+                    except Exception as e:
+                        self._log_fault("preset load: %s" % k, e)
+        finally:
+            self._labels_hold -= 1
         if "_smooth" in data:
             self.smooth_params.update(data["_smooth"]); self.smooth_cache.clear()
         self._sync_decomp_row()

@@ -175,6 +175,13 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
   3D detail keeps peaks and dips when it drops points, and saved 3D
   figures draw every point; a saved 3D figure no longer depends on the
   window size, and its key sits whole and in one place in every format;
+  the 3D box frame follows every camera move; a mouse orbit no longer
+  rolls the view; 3D walls and traces paint far to near from every
+  angle; Reverse colormap reverses the colorbar; the 3D shape sheet
+  takes each trace's own color; 3D shape says when traces share one
+  series value; measured traces end at the sheet's edges; typed axis
+  labels follow their quantity between 2D and 3D; the printed solid's
+  series axis is linear in the series value;
   the settings file is now `.sparta_settings.json`, copied once from the
   old name.
 - **v1.5.0**: one defringe pipeline, from Matthew R. Diamond's program, for

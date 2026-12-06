@@ -283,6 +283,10 @@ def reset_app(a):
     a._qty_sel.set("")
     a._label_edited["ylabel"] = False
     a._label_edited["xlabel"] = False
+    a._label_edited["zlabel"] = False
+    # the remembered 3D series label belongs to the test that typed it
+    a._series_label = ("", False)
+    a._label_dim = "3d" if a.wf_mode.get() in app.WF_3D else "2d"
     a.smooth_params.clear()
     a.smooth_params.update(_S.DEFAULTS)
     for cache in ("smooth_cache", "notch_cache", "_nt_cache"):

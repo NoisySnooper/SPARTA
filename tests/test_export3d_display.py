@@ -116,3 +116,95 @@ def test_y_cut_with_nothing_left_is_none():
     assert export3d.crop_grid_y(g, 4.0, 4.0) is None      # one row only
     c = export3d.crop_grid_y(g, 2.5, 3.5)                 # between two rows
     assert list(c.y) == [2.5, 3.5]
+
+
+# ---------------------------------------------------------------------------
+# the camera, the sheet's paint order and its row colours
+# ---------------------------------------------------------------------------
+def _ax3d(proj_type="persp"):
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(figsize=(6, 5))
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111, projection="3d", proj_type=proj_type)
+    ax.set_xlim(400.0, 1000.0)
+    ax.set_ylim(0.0, 30.0)
+    ax.set_zlim(0.0, 2.0)
+    ax.set_box_aspect((1.7, 1.2, 0.6))
+    return fig, ax
+
+
+def test_the_eye_from_the_projection_is_where_rays_meet():
+    """Every point on a ray through the eye projects to one screen point,
+    at every camera, and an orthographic eye is a direction."""
+    from mpl_toolkits.mplot3d import proj3d
+    fig, ax = _ax3d()
+    for el, az in ((22, -60), (22, 0), (8, 180), (55, 90), (-25, 35)):
+        ax.view_init(elev=el, azim=az)
+        M = ax.get_proj()
+        h = export3d.eye_from_proj(M)
+        assert h is not None and h[3] == 1.0
+        E = h[:3]
+        P = np.array([520.0, 7.0, 1.4])
+        pts = [E + t * (P - E) for t in (0.3, 0.6, 1.0, 1.7)]
+        xy = np.array([proj3d.proj_transform(p[0], p[1], p[2], M)[:2]
+                       for p in pts])
+        assert np.ptp(xy[:, 0]) < 1e-9 and np.ptp(xy[:, 1]) < 1e-9
+        if az == 0:     # straight down the X axis, centred in Y
+            assert E[0] > 1000.0 and abs(E[1] - 15.0) < 1e-6
+            assert export3d.eye_side(h, 1, 0.0) == 1
+            assert export3d.eye_side(h, 1, 30.0) == -1
+    fig, ax = _ax3d("ortho")
+    ax.view_init(elev=22, azim=0)
+    h = export3d.eye_from_proj(ax.get_proj())
+    assert h[3] == 0.0 and h[0] > 0.99
+    assert export3d.eye_side(h, 0, 1000.0) == 1
+
+
+def _sheet_scene(ax):
+    x = np.linspace(400.0, 1000.0, 60)
+    y = np.array([0.0, 5.0, 10.0, 20.0, 30.0])
+    Z = 0.5 + 0.8 * np.exp(-((x[None, :] - 600.0 - 8 * y[:, None]) / 60.0)
+                           ** 2)
+    g = export3d.SurfaceGrid(x, y, Z, {"method": "linear"})
+    surf = export3d.surface_artists(ax, g, "viridis", underside=True,
+                                    z_clip=(0.0, 2.0))
+    return surf, {w._sparta_side: w for w in surf._sparta_underside}
+
+
+def test_walls_paint_by_facing_against_the_sheet_at_axis_aligned_views():
+    """At azimuth 0 and 180 the eye sits inside the series range: both end
+    walls are seen from inside and paint before the sheet, the wall facing
+    the eye after it. A generic view keeps the same rule."""
+    fig, ax = _ax3d()
+    surf, walls = _sheet_scene(ax)
+    for az, front in ((0, "+x"), (180, "-x"), (-60, ("+x", "-y"))):
+        ax.view_init(elev=22, azim=az)
+        fig.canvas.draw()
+        key = surf.do_3d_projection()
+        front = (front,) if isinstance(front, str) else front
+        for name in ("-y", "+y", "-x", "+x"):
+            k = walls[name].do_3d_projection()
+            if name in front:
+                assert k <= key, (az, name, k, key)
+            else:
+                assert k > key, (az, name, k, key)
+        for name in ("-y", "+y", "-x", "+x"):
+            if name in front:
+                assert walls[name].get_zorder() > surf.get_zorder()
+            else:
+                assert walls[name].get_zorder() < surf.get_zorder()
+
+
+def test_row_colours_replace_the_map_lookup():
+    x = np.linspace(0.0, 1.0, 5)
+    y = np.array([0.0, 1.0, 2.0])
+    g = export3d.SurfaceGrid(x, y, np.zeros((3, 5)), {})
+    rc = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    rgba = export3d.surface_colors(g, "viridis", alpha=0.5, row_colors=rc)
+    assert rgba.shape == (3, 5, 4)
+    assert np.allclose(rgba[:, 2, :3], rc) and np.allclose(rgba[..., 3], 0.5)
+    # a wrong shape is ignored and the map is used
+    plain = export3d.surface_colors(g, "viridis")
+    assert np.allclose(export3d.surface_colors(g, "viridis",
+                                               row_colors=rc[:2]), plain)
