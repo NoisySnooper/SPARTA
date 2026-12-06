@@ -10223,6 +10223,10 @@ class App:
         return v if v in self.GFX else "medium"
 
     def _gfx_perf(self):
+        # Performance mode is for the screen: a figure being written
+        # draws at the dial's own notch
+        if getattr(self, "_wf3d_export_full", False):
+            return False
         try:
             return bool(self.perf_mode.get())
         except (AttributeError, tk.TclError):
@@ -14076,10 +14080,11 @@ class App:
         self.wf3d_detail = tk.IntVar(value=1000)
         dts, _dt = self._slider_row(td, "3D detail (points/ridge)",
                                     self.wf3d_detail, 200, 3000, "%.0f")
-        Tooltip(dts, "Points kept per ridge when rendering 3D. Lower = much "
-                     "faster rotation on big spectra. Max keeps full "
-                     "resolution (the default). 2D plots and all exports "
-                     "always use full data.")
+        Tooltip(dts, "Points kept per ridge while drawing 3D on screen "
+                     "(default 1000). Peaks and dips are kept when points "
+                     "are dropped. Lower = faster rotation on big spectra. "
+                     "The 3D shape sheet always has 400 columns. 2D plots "
+                     "and saved figures use every point.")
         self.perf_mode = tk.BooleanVar(value=False)
         pmc = ttk.Checkbutton(td, text="Performance mode (faster 3D)",
                               variable=self.perf_mode, command=self._redraw)
@@ -14091,7 +14096,7 @@ class App:
         Tooltip(pmc, "Off by default. When on, 3D rotation is much smoother "
                      "on a laptop: ridges are decimated harder and the raw "
                      "ghost is skipped. It holds the Graphics dial at low. "
-                     "2D plots and all exports are unaffected.")
+                     "2D plots and saved figures are unaffected.")
         rmc = ttk.Checkbutton(td, text="Reduce motion (no UI animation)",
                               variable=self.reduce_motion)
         rmc.pack(anchor="w", pady=PAD_ROW)
@@ -18965,9 +18970,10 @@ class App:
                 s = self._trace_color(r, cmap_name, shown, basis)
                 lum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
                 col = (0.0, 0.0, 0.0) if lum > 0.5 else (1.0, 1.0, 1.0)
-            step = max(1, len(x) // 600)
-            xd = np.asarray(x[::step], float)
-            zd = np.clip(np.asarray(z[::step], float), zlo, zhi) + lift
+            # the ridges arrive thinned by export3d.minmax_decimate (or
+            # whole, for a figure being written), peaks and dips kept
+            xd = np.asarray(x, float)
+            zd = np.clip(np.asarray(z, float), zlo, zhi) + lift
             _l3 = self._plot_branch(
                 (xd, np.full_like(xd, ypos[rank]), zd),
                 dict(self._trace_line_kw(r, width), color=col,
@@ -20241,6 +20247,10 @@ class App:
             self.trace_count_lbl.config(
                 text='showing %d / %d' % (len(self._shown()), len(self.results)))
         self._update_status()
+        # the draw's own note goes on after the summary, which would
+        # otherwise replace it
+        if getattr(self, "_draw_note", None):
+            self._status_note(self._draw_note)
         self._render_recent_bar()
         self._schedule_snapshot()
         if getattr(self, "_redraw_again", False):
@@ -20388,6 +20398,8 @@ class App:
         from matplotlib.colors import Normalize
         self._apply_font()
         self.fig.clf()
+        # one sentence a draw can leave for the status line
+        self._draw_note = None
         # clf just took the draft artist and the full-quality artists it
         # stood in for; the state that pointed at them goes with them
         self._wf3d_draft_clear()
@@ -21549,8 +21561,35 @@ class App:
     # couple of looks without rebuilding, small enough to stay cheap
     SURF_CACHE_MAX = 6
 
+    def _wf3d_crop_limits(self):
+        """The typed limits the 3D scene is cut to: (x, y), each (lo, hi)
+        or None.
+
+        Only with Auto off, and only for an axis whose two boxes both read
+        as numbers: the same rule the 3D limit block uses to set the box.
+        The series axis is cut only when it carries real series values;
+        under Even rank spacing its positions are ranks and the typed Y
+        limits do not apply to the box either."""
+        if self._safe_get(getattr(self, "autoscale", None), True):
+            return None, None
+
+        def _pair(va, vb):
+            try:
+                a, b = float(va.get()), float(vb.get())
+            except (ValueError, tk.TclError, AttributeError):
+                return None
+            if not (np.isfinite(a) and np.isfinite(b)):
+                return None
+            return (min(a, b), max(a, b))
+        cx = _pair(getattr(self, "xmin", None), getattr(self, "xmax", None))
+        cy = None
+        if not self._safe_get(getattr(self, "wf3d_even", None), False):
+            cy = _pair(getattr(self, "ymin", None),
+                       getattr(self, "ymax", None))
+        return cx, cy
+
     def _surface_for(self, ridges, ypos, shown, unit, chan, use_sm, cap,
-                     zlog):
+                     zlog, crop=None):
         """The interpolated 3D sheet for THIS draw, built once and reused.
 
         P3: export3d.surface_from_traces resamples every trace onto a shared
@@ -21561,9 +21600,9 @@ class App:
 
         The key names the controls the grid comes from -- which traces, in
         which unit, from which channel, smoothed or not, decimated to what
-        cap, on a log Z or not, at what series positions, through which
-        interpolation -- AND carries a digest of the arrays that were
-        actually handed over. The digest is what makes the key safe: a
+        cap, on a log Z or not, cut to what typed X limits, at what series
+        positions, through which interpolation -- AND carries a digest of
+        the arrays that were actually handed over. The digest is what makes the key safe: a
         number that changes by any other route (the defringe switch, an
         edited formula, a fresh run) moves it too, so a stale sheet cannot
         be served. It costs one pass over arrays already in memory."""
@@ -21578,6 +21617,8 @@ class App:
                                  for k, v in self.smooth_params.items()))
                     if use_sm else None),
                    int(cap or 0), bool(zlog), _qsig,
+                   (None if crop is None
+                    else tuple(round(float(_c), 12) for _c in crop)),
                    tuple(round(float(_y), 9) for _y in ypos),
                    self._surf_interp(),
                    tuple((int(_xx.size),
@@ -21646,31 +21687,52 @@ class App:
         # gather (x, z) per ridge; keep raw alongside for the faded ghost
         ridges = []
         raw_ridges = []
+        sheet_src = []          # every sample, for the 3D shape sheet
         allz = []
         ghost = use_sm and float(self.raw_opacity.get()) > 0
         cap = int(self.wf3d_detail.get())
-        if self.perf_mode.get():
+        # a figure being written draws every sample and ignores Performance
+        # mode; both are for the screen only (Save plot, Copy figure and
+        # batch export set this)
+        if getattr(self, "_wf3d_export_full", False):
+            cap = 0
+        elif self.perf_mode.get():
             ghost = False
             cap = min(cap, 400) if cap else 400
+        # typed X / Y limits (Auto off) cut the scene to the box: X always,
+        # the series axis only where it carries real values
+        crop_x, crop_y = self._wf3d_crop_limits()
+        crop_on = crop_x is not None or crop_y is not None
+
+        def _cut(xx, zz):
+            if crop_x is None:
+                return xx, zz
+            return export3d.crop_trace_x(xx, zz, crop_x[0], crop_x[1])
+
         def _dec(xx, zz):
-            # decimate to <= cap points for fast 3D rendering (display only)
-            if cap and len(xx) > cap:
-                idx = np.linspace(0, len(xx) - 1, cap).astype(int)
-                return xx[idx], zz[idx]
-            return xx, zz
+            # at most cap + 2 real samples for a fast 3D draw, peaks and
+            # dips kept (display only)
+            return export3d.minmax_decimate(xx, zz, cap)
         for r in shown:
             x = unit_x(r, unit)
             z = _zt(self._smoothed(r) if use_sm
                     else self._ychan(r, chan, qmap))
             m = np.isfinite(x) & np.isfinite(z)
-            ridges.append(_dec(x[m], z[m]))
+            xf, zf = _cut(x[m], z[m])
+            sheet_src.append((xf, zf))
+            # a trace whose series value is outside the typed Y limits
+            # stays in the sheet's interpolation but is not drawn
+            out_y = (crop_y is not None
+                     and not crop_y[0] <= r["pressure_val"] <= crop_y[1])
+            ridges.append((xf[:0], zf[:0]) if out_y else _dec(xf, zf))
             allz.append(z[m])
-            if ghost:
+            if ghost and not out_y:
                 zr = _zt(self._ychan(r, chan, qmap))
                 mr = np.isfinite(x) & np.isfinite(zr)
-                raw_ridges.append(_dec(x[mr], zr[mr]))
+                raw_ridges.append(_dec(*_cut(x[mr], zr[mr])))
             else:
                 raw_ridges.append(None)
+        ridges_empty = crop_on and not any(len(xx) >= 2 for xx, _ in ridges)
         allz = np.concatenate(allz) if allz else np.array([0.0, 1.0])
         if allz.size == 0 or not np.isfinite(allz).any():
             self._warn_once("wf3d_nodata", "3D ridge",
@@ -21728,23 +21790,36 @@ class App:
         _zmid = (zlo + zhi) / 2.0
 
         # "Surface" joins the ridges into one sheet. It is built from the
-        # SAME arrays the ridge looks draw (already decimated, log-Z
-        # transformed, smoothed or formula-evaluated), so every other control
-        # on the panel keeps its meaning. ypos is a display coordinate --
+        # same data the ridge looks draw (log-Z transformed, smoothed or
+        # formula-evaluated, cut to the typed X limits) but from EVERY
+        # sample: resampling a thinned min/max sequence would corrugate the
+        # sheet. Every shown trace goes in, so the interpolation between
+        # them does not move when typed Y limits hide some; the finished
+        # grid is then cut to those limits. ypos is a display coordinate --
         # rank positions under Even rank spacing -- so the real series value
         # and rank of each row are handed over separately for colouring, and
         # the surface matches _trace_color exactly.
         _surf = None
         if self.wf_mode.get() == "3D shape" or self.wf3d_look.get() == "Surface":
-            try:
-                _surf = self._surface_for(ridges, ypos, shown, unit, chan,
-                                          use_sm, cap, zlog)
-            except Exception as _se:
-                self._warn_once(
-                    "wf3d_surface", "3D surface",
-                    "The Surface look needs at least three shown traces "
-                    "that share a wavelength range.\n\n%s\n\nDrawing the "
-                    "ridge outlines instead." % _se)
+            _sheet_cut_empty = crop_x is not None and sum(
+                1 for xx, _ in sheet_src if len(xx) >= 2) == 0
+            if not _sheet_cut_empty:
+                try:
+                    _surf = self._surface_for(sheet_src, ypos, shown, unit,
+                                              chan, use_sm, 0, zlog,
+                                              crop=crop_x)
+                    if _surf is not None and crop_y is not None:
+                        _surf = export3d.crop_grid_y(_surf, crop_y[0],
+                                                     crop_y[1])
+                except Exception as _se:
+                    self._warn_once(
+                        "wf3d_surface", "3D surface",
+                        "The Surface look needs at least three shown traces "
+                        "that share a wavelength range.\n\n%s\n\nDrawing the "
+                        "ridge outlines instead." % _se)
+        if crop_on and _surf is None and ridges_empty:
+            self._draw_note = ("Nothing to draw inside the typed axis "
+                               "limits. Widen them or turn Auto on.")
         if _surf is not None:
             # Opaque on purpose. Fill opacity means something for ridges --
             # separate walls you see PAST. A surface is one sheet, so a
@@ -21875,9 +21950,12 @@ class App:
                 pc._ridge_y = yv
                 _tag_depth(pc, yv)
                 self.ax.add_collection3d(pc)
-            self.ax.set_xlim(
-                np.nanmin([xx.min() for xx, _ in ridges if len(xx)]),
-                np.nanmax([xx.max() for xx, _ in ridges if len(xx)]))
+            # typed limits can leave no ridge at all: the box then keeps
+            # the typed limits set below
+            _spans = [xx for xx, _ in ridges if len(xx)]
+            if _spans:
+                self.ax.set_xlim(np.nanmin([xx.min() for xx in _spans]),
+                                 np.nanmax([xx.max() for xx in _spans]))
             self.ax.set_ylim(min(ypos), max(ypos))
             zpad = (zhi - zlo) * 0.03 or 0.01
             self.ax.set_zlim(zlo - zpad, zhi + zpad)
@@ -21894,6 +21972,8 @@ class App:
                         _frgb = (0, 0, 0)
             _depth_items = []
             for rank, (r, (x, z)) in enumerate(zip(shown, ridges)):
+                if crop_on and len(x) < 2:
+                    continue        # nothing of it inside the typed limits
                 col = self._trace_color(r, cmap_name, shown, _basis)
                 lcol = col if color_lines else _frgb
                 _l3 = self._plot_branch(
@@ -21937,6 +22017,8 @@ class App:
         proj = self.wf3d_project.get()
         if proj != "Off" and ridges:
             y_back = max(ypos)
+            if crop_y is not None:      # the back wall of the typed box
+                y_back = min(y_back, crop_y[1])
             span = (max(ypos) - min(ypos)) or 1.0
             zrange = (zhi - zlo) or 1.0
             for rank, (r, (x, z)) in enumerate(zip(shown, ridges)):
@@ -21951,6 +22033,8 @@ class App:
                         _l.set_clip_on(False)
                 if proj in ("Floor", "Both"):
                     yfloor = ypos[rank] + (zc - zlo) / zrange * (span * 0.12)
+                    if crop_y is not None:
+                        yfloor = np.clip(yfloor, crop_y[0], crop_y[1])
                     fl = self.ax.plot(x, yfloor, np.full_like(x, zlo),
                                       color=pcol, lw=0.8, alpha=0.22)
                     for _l in fl:
@@ -25059,9 +25143,18 @@ class App:
         vectors and Illustrator can edit labels; off = outlined paths."""
         ed = (getattr(self, "exp_editable", None) is None
               or self.exp_editable.get())
-        return {"pdf.fonttype": 42 if ed else 3,
-                "ps.fonttype": 42 if ed else 3,
-                "svg.fonttype": "none" if ed else "path"}
+        rc = {"pdf.fonttype": 42 if ed else 3,
+              "ps.fonttype": 42 if ed else 3,
+              "svg.fonttype": "none" if ed else "path"}
+        if self._export_is3d():
+            # A raster lays text out with hinted glyph sizes, a vector page
+            # with the font's own: measured on a 19-entry 3D legend at
+            # 300 dpi, the PDF key came out 3 px shorter than the PNG one
+            # and its rows drifted apart row by row. Unhinted raster text
+            # takes the vector sizes, so one Save writes one picture.
+            rc["text.hinting"] = "no_hinting"
+            rc["text.hinting_factor"] = 1
+        return rc
 
     def _export_metadata(self, fmt):
         """In-file metadata for formats that support it (the file itself
@@ -25168,7 +25261,10 @@ class App:
         except (ValueError, tk.TclError):
             pass
         written = []
+        st3 = None
         try:
+            # a 3D scene is rebuilt at the page size, every sample drawn
+            st3 = self._export3d_begin()
             # the cue covers the writing only, so an error box never
             # opens under a wait cursor
             with self._busy_cue("Saving the figure…"), \
@@ -25218,21 +25314,146 @@ class App:
                                  "Could not save:\n%s\n(%s)" % (path, e))
         finally:
             self.fig.set_size_inches(old)   # keep the live canvas intact
-            self._redraw()      # rebuild legend/layout at the screen size
+            if self._export3d_end(st3):
+                self._redraw_now()  # the screen's own size and detail
+            else:
+                self._redraw()  # rebuild legend/layout at the screen size
 
-    def _bbox3d_inches(self, pad):
+    # the largest dpi the 3D crop is measured at: a full page at 1200 dpi
+    # would be a 200 MB buffer, and the crop is in inches, so a finer
+    # render only moves its edge by a fraction of a pad
+    EXPORT_MEASURE_DPI = 600
+
+    def _export_is3d(self):
+        return getattr(getattr(self, "ax", None), "name", "") == "3d"
+
+    def _export3d_begin(self):
+        """Ready a 3D figure for writing. Call with the figure already at
+        its export size.
+
+        The scene is rebuilt at that size, so nothing the screen window
+        decided (the fit zoom of a narrow canvas, the layout) reaches the
+        file, and at full resolution: the 3D detail cap and Performance
+        mode thin ridges for the screen only. The legend controls the
+        export reflow writes back are held, so every write starts from the
+        same state and the screen gets its own back. Returns what
+        _export3d_end puts back, or None for a 2D figure, which is left
+        exactly as it is."""
+        if not self._export_is3d():
+            return None
+        held = {}
+        for k in ("legend_fs", "legend_cols"):
+            v = getattr(self, k, None)
+            if v is not None:
+                try:
+                    held[k] = v.get()
+                except (tk.TclError, ValueError):
+                    pass
+        self._wf3d_export_full = True
+        self._redraw_now()
+        return held
+
+    def _export3d_end(self, held):
+        """Undo _export3d_begin. True when there was a 3D export to undo;
+        the caller then rebuilds the screen scene."""
+        if held is None:
+            return False
+        self._wf3d_export_full = False
+        for k, v in held.items():
+            try:
+                if getattr(self, k).get() != v:
+                    getattr(self, k).set(v)
+            except (tk.TclError, ValueError, AttributeError):
+                pass
+        return True
+
+    def _pin_legend_offset(self):
+        """Hold a loc='best' legend where its next placement puts it.
+
+        'best' is worked out again on every draw, and each format is drawn
+        at its own dpi (a PNG at the export dpi, a PDF or SVG at 72), where
+        text metrics differ by a pixel or two. On a page where every
+        candidate box covers some data the scores are close, so that
+        pixel can move the key to another corner between two files of one
+        save, and out of a crop measured with it elsewhere. The first
+        placement after this call is kept as a fraction of the anchor box,
+        which every later draw at any dpi reproduces. A rebuild makes a
+        new legend, so the screen keeps its live 'best'."""
+        leg = self.ax.get_legend() if getattr(self, "ax", None) else None
+        if leg is None or getattr(leg, "_loc", None) != 0:
+            return False
+        box = getattr(leg, "_legend_box", None)
+        find = getattr(box, "_offset", None)
+        if box is None or not callable(find):
+            return False
+        held = {}
+
+        def _pinned(width, height, xdescent, ydescent, renderer,
+                    _find=find, _leg=leg, _held=held):
+            # each side is held by the edge nearer the anchor box's own
+            # edge (a key in an upper corner by its top), so the point or
+            # two a format's text metrics add to the key's size goes away
+            # from the edge it was placed against
+            bb = _leg.get_bbox_to_anchor()
+            if "f" not in _held:
+                ox, oy = _find(width, height, xdescent, ydescent, renderer)
+                if not (bb.width > 0 and bb.height > 0):
+                    return ox, oy
+                l, b = ox - xdescent, oy - ydescent
+                far_x = (bb.x1 - (l + width)) < (l - bb.x0)
+                far_y = (bb.y1 - (b + height)) < (b - bb.y0)
+                _held["f"] = (far_x, ((l + width if far_x else l) - bb.x0)
+                              / bb.width,
+                              far_y, ((b + height if far_y else b) - bb.y0)
+                              / bb.height)
+            far_x, fx, far_y, fy = _held["f"]
+            l = bb.x0 + fx * bb.width - (width if far_x else 0.0)
+            b = bb.y0 + fy * bb.height - (height if far_y else 0.0)
+            return l + xdescent, b + ydescent
+        box.set_offset(_pinned)
+        return True
+
+    def _bbox3d_inches(self, pad, dpi=None):
         """Pixel-accurate tight bbox (inches) for 3D exports. Matplotlib's
         tight-bbox machinery mis-measures Axes3D content (projected ridges,
         zoomed cameras): it can crop straight through the plot or balloon
         the page far past the requested journal size. Render at the export
         size, scan the pixels for content vs the page colour, clamp to the
         figure. Returns None on any failure (caller falls back to 'tight');
-        call with the figure already at its export size."""
+        call with the figure already at its export size.
+
+        With dpi given the page is rendered whole at that dpi (capped at
+        EXPORT_MEASURE_DPI), the conditions the file is written under, so
+        what is measured is what is written; without it, on the screen
+        canvas."""
         try:
             from matplotlib.colors import to_rgba
             from matplotlib.transforms import Bbox
-            self.fig.canvas.draw()
-            buf = np.asarray(self.fig.canvas.buffer_rgba())
+            fw, fh = self.fig.get_size_inches()
+            out_dpi = float(dpi) if dpi else None
+            if dpi:
+                dpi = float(min(max(float(dpi), 10.0),
+                                self.EXPORT_MEASURE_DPI))
+                raw = io.BytesIO()
+                self.fig.savefig(raw, format="raw", dpi=dpi,
+                                 facecolor=self.fig.get_facecolor())
+                data = raw.getvalue()
+                npx = len(data) // 4
+                W = None
+                for _w in (int(fw * dpi), int(round(fw * dpi)),
+                           int(fw * dpi) - 1, int(fw * dpi) + 1):
+                    if _w > 0 and npx % _w == 0 and abs(
+                            npx // _w - fh * dpi) <= 2:
+                        W = _w
+                        break
+                if W is None:
+                    return None
+                buf = np.frombuffer(data, dtype=np.uint8).reshape(
+                    npx // W, W, 4)
+            else:
+                self.fig.canvas.draw()
+                buf = np.asarray(self.fig.canvas.buffer_rgba())
+                dpi = float(self.fig.dpi)
             H = buf.shape[0]
             base = np.asarray([int(round(c * 255))
                                for c in to_rgba(self.fig.get_facecolor())])
@@ -25240,15 +25461,51 @@ class App:
             ys, xs = np.where(diff > 24)
             if not len(ys):
                 return None
-            dpi = float(self.fig.dpi)
-            fw, fh = self.fig.get_size_inches()
             x0 = max(0.0, xs.min() / dpi - pad)
             x1 = min(float(fw), (xs.max() + 1) / dpi + pad)
             y0 = max(0.0, (H - 1 - ys.max()) / dpi - pad)
             y1 = min(float(fh), (H - ys.min()) / dpi + pad)
             if x1 - x0 < 0.5 or y1 - y0 < 0.5:
                 return None
+            if out_dpi:
+                return self._snap_bbox_px(x0, y0, x1, y1, out_dpi, fw, fh)
             return Bbox.from_extents(x0, y0, x1, y1)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _snap_bbox_px(x0, y0, x1, y1, dpi, fw, fh):
+        """A crop box (inches) on whole pixels of the export dpi.
+
+        A raster write sizes its page as int(width * dpi), dropping the
+        fraction a vector page keeps: a crop of 4.047 in is 1213 px of PNG
+        at 300 dpi against a 4.047 in PDF page, and the two pictures sit a
+        pixel apart. Origin and size are put on the pixel grid (outward, inside
+        the figure), and the size is nudged by an ulp where the float
+        product would truncate one pixel short."""
+        try:
+            from matplotlib.transforms import Bbox
+            import math as _m
+            dpi = float(dpi)
+            px0 = max(0, int(_m.floor(x0 * dpi + 1e-6)))
+            py0 = max(0, int(_m.floor(y0 * dpi + 1e-6)))
+            pfw = int(float(fw) * dpi + 1e-6)
+            pfh = int(float(fh) * dpi + 1e-6)
+            nx = min(pfw - px0, int(_m.ceil(x1 * dpi - 1e-6)) - px0)
+            ny = min(pfh - py0, int(_m.ceil(y1 * dpi - 1e-6)) - py0)
+            if nx <= 0 or ny <= 0:
+                return Bbox.from_extents(x0, y0, x1, y1)
+            sx0, sy0 = px0 / dpi, py0 / dpi
+            sx1, sy1 = sx0 + nx / dpi, sy0 + ny / dpi
+            for _ in range(4):
+                if int((sx1 - sx0) * dpi) >= nx:
+                    break
+                sx1 = float(np.nextafter(sx1, np.inf))
+            for _ in range(4):
+                if int((sy1 - sy0) * dpi) >= ny:
+                    break
+                sy1 = float(np.nextafter(sy1, np.inf))
+            return Bbox.from_extents(sx0, sy0, sx1, sy1)
         except Exception:
             return None
 
@@ -25256,14 +25513,23 @@ class App:
         """savefig kwargs from the Journal/figure export controls. Call with
         the figure already at its export size (Save plot / Copy figure do)."""
         self._autofit_legend()          # reflow the legend for the page size
+        is3d = self._export_is3d()
+        if is3d:
+            # one legend position for the crop and every file written
+            self._pin_legend_offset()
         kw = {}
         if getattr(self, "fig_tight", None) is None or self.fig_tight.get():
             try:
                 pad = float(self.fig_pad.get())
             except (ValueError, tk.TclError):
                 pad = 0.1
-            bb = (self._bbox3d_inches(pad)
-                  if getattr(self.ax, "name", "") == "3d" else None)
+            try:
+                _edpi = int(self.dpi.get())
+            except (ValueError, tk.TclError, AttributeError):
+                _edpi = None
+            # measured from a whole-page render at the export dpi, the
+            # conditions the files are written under
+            bb = self._bbox3d_inches(pad, dpi=_edpi) if is3d else None
             if bb is not None:
                 kw["bbox_inches"] = bb
             else:
@@ -25345,16 +25611,22 @@ class App:
                                                  float(self.fig_h.get()))
                     except (ValueError, tk.TclError):
                         pass
+                    # a 3D scene is rebuilt at the page size, every
+                    # sample drawn; a 2D figure is left as it is
+                    st3 = self._export3d_begin()
                     name = re.sub(r"[^A-Za-z0-9.+-]+", "_",
                                   r["label"]) + "." + fmt
-                    kw = self._export_kwargs()
-                    md = self._export_metadata(fmt)
-                    if md:
-                        kw["metadata"] = md
-                    p = os.path.join(folder, name)
-                    self.fig.savefig(p, dpi=int(self.dpi.get()), **kw)
-                    written.append(p)
-                    self.fig.set_size_inches(old)
+                    try:
+                        kw = self._export_kwargs()
+                        md = self._export_metadata(fmt)
+                        if md:
+                            kw["metadata"] = md
+                        p = os.path.join(folder, name)
+                        self.fig.savefig(p, dpi=int(self.dpi.get()), **kw)
+                        written.append(p)
+                    finally:
+                        self.fig.set_size_inches(old)
+                        self._export3d_end(st3)
                     self._logline("  . %s" % name)
         except Exception as e:
             messagebox.showerror("Batch export",
@@ -26051,16 +26323,22 @@ class App:
                                          float(self.fig_h.get()))
             except (ValueError, tk.TclError):
                 pass
-            kw = self._export_kwargs()
-            kw.pop("transparent", None)          # clipboard DIB has no alpha
-            kw.setdefault("facecolor", self.fig.get_facecolor())
             buf = io.BytesIO()
+            st3 = None
             try:
+                # a 3D scene is rebuilt at the page size, every sample drawn
+                st3 = self._export3d_begin()
+                kw = self._export_kwargs()
+                kw.pop("transparent", None)      # clipboard DIB has no alpha
+                kw.setdefault("facecolor", self.fig.get_facecolor())
                 self.fig.savefig(buf, format="png", dpi=int(self.dpi.get()),
                                  **kw)
             finally:
                 self.fig.set_size_inches(old)
-                self._redraw()  # rebuild legend/layout at the screen size
+                if self._export3d_end(st3):
+                    self._redraw_now()  # the screen's own size and detail
+                else:
+                    self._redraw()  # rebuild legend/layout at the screen size
             buf.seek(0)
             if sys.platform == "win32":
                 import win32clipboard

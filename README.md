@@ -170,9 +170,13 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
   their content; Trace colors opens fully and scrolls; FFT Y-axis range
   shows its buttons; a skipped-files banner in place of the warning box;
   faster slider drags, wheel and pan; a start-up card; minor ticks show on
-  dark themes; the 3D key follows Location 'best' as the camera turns; the
-  settings file is now `.sparta_settings.json`, copied once from the old
-  name.
+  dark themes; the 3D key follows Location 'best' as the camera turns;
+  typed X and Y limits cut the 3D ridge and 3D shape scenes to the box;
+  3D detail keeps peaks and dips when it drops points, and saved 3D
+  figures draw every point; a saved 3D figure no longer depends on the
+  window size, and its key sits whole and in one place in every format;
+  the settings file is now `.sparta_settings.json`, copied once from the
+  old name.
 - **v1.5.0**: one defringe pipeline, from Matthew R. Diamond's program, for
   the plot, a Run, every export and the thickness read; a channel with no
   detected fringe stays raw; one CSV per trace, its columns ticked in

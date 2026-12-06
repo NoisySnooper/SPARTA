@@ -518,6 +518,132 @@ def surface_from_traces(xs, zs, yvals, n_cols=DEFAULT_N_COLS,
     return SurfaceGrid(xg, yg, Z, meta)
 
 
+# ---------------------------------------------------------------------------
+# display helpers: thinning a trace and cutting it to typed axis limits
+# ---------------------------------------------------------------------------
+
+def minmax_decimate(x, z, cap):
+    """At most cap + 2 REAL samples of one trace, peaks and dips kept.
+
+    A trace no longer than cap (or cap 0 / None) comes back untouched, the
+    same array objects.  A longer one is split into cap // 2 equal index
+    bins; each bin gives its lowest-z and its highest-z sample, and the
+    first and last samples always stay.  Kept samples keep their original
+    order, so a monotonic x stays monotonic, and nothing is averaged, so
+    every kept point is a measured one.  A one-sample spike is the maximum
+    of its bin and survives at any cap.  A non-finite z wins a bin only
+    when the bin holds nothing else.
+    """
+    x = np.asarray(x)
+    z = np.asarray(z)
+    n = int(min(x.size, z.size))
+    try:
+        cap = int(cap or 0)
+    except (TypeError, ValueError):
+        cap = 0
+    if cap <= 0 or n <= cap:
+        return x, z
+    nb = cap // 2
+    if nb < 1:
+        keep = np.array([0, n - 1], dtype=np.intp)
+        return x[keep], z[keep]
+    edges = np.linspace(0, n, nb + 1).astype(np.intp)
+    starts, ends = edges[:-1], edges[1:]
+    width = int((ends - starts).max())
+    # one row of indices per bin; a short bin repeats its last index,
+    # which cannot change that bin's minimum or maximum
+    idx = np.minimum(starts[:, None] + np.arange(width)[None, :],
+                     (ends - 1)[:, None])
+    zz = np.asarray(z[:n], dtype=float)[idx]
+    fin = np.isfinite(zz)
+    rows = np.arange(nb)
+    imin = idx[rows, np.argmin(np.where(fin, zz, np.inf), axis=1)]
+    imax = idx[rows, np.argmax(np.where(fin, zz, -np.inf), axis=1)]
+    keep = np.unique(np.concatenate(
+        (np.array([0, n - 1], dtype=np.intp), imin, imax)))
+    return x[keep], z[keep]
+
+
+def crop_trace_x(x, z, lo, hi):
+    """The part of one trace inside lo..hi on x, cut flush at the limits.
+
+    lo and hi may come in either order.  x may run up or down (nm rises,
+    cm-1 falls).  Where a limit falls inside the trace's span and between
+    two samples, an end point is put exactly on the limit, its z linearly
+    interpolated, so a wall drawn from the result ends on the limit.  An x
+    that is not monotonic is masked without end points.  A trace wholly
+    outside the limits comes back empty.
+    """
+    x = np.asarray(x, dtype=float)
+    z = np.asarray(z, dtype=float)
+    lo, hi = float(min(lo, hi)), float(max(lo, hi))
+    n = int(min(x.size, z.size))
+    x, z = x[:n], z[:n]
+    if n == 0:
+        return x, z
+    if n > 1:
+        d = np.diff(x)
+        if (d <= 0).all() and (d < 0).any():
+            xr, zr = crop_trace_x(x[::-1], z[::-1], lo, hi)
+            return xr[::-1], zr[::-1]
+        if not (d >= 0).all():
+            m = (x >= lo) & (x <= hi)
+            return x[m], z[m]
+    if hi < x[0] or lo > x[-1]:
+        return x[:0], z[:0]
+    i0 = int(np.searchsorted(x, lo, side="left"))
+    i1 = int(np.searchsorted(x, hi, side="right"))
+    xs, zs = [x[i0:i1]], [z[i0:i1]]
+    if x[0] < lo and not (i0 < n and x[i0] == lo):
+        xs.insert(0, np.array([lo]))
+        zs.insert(0, np.array([np.interp(lo, x, z)]))
+    if hi < x[-1] and not (i1 > 0 and x[i1 - 1] == hi) and hi > lo:
+        xs.append(np.array([hi]))
+        zs.append(np.array([np.interp(hi, x, z)]))
+    return np.concatenate(xs), np.concatenate(zs)
+
+
+def crop_grid_y(grid, lo, hi):
+    """The rows of a SurfaceGrid inside lo..hi on y, cut flush.
+
+    Rows already inside are kept as they are.  Where a limit falls inside
+    the grid's y span and not on a row, a boundary row is put exactly on
+    it, linearly interpolated between its two neighbouring rows.  Returns
+    a new SurfaceGrid, or None when fewer than two rows are left (nothing
+    a sheet can be drawn from).
+    """
+    lo, hi = float(min(lo, hi)), float(max(lo, hi))
+    y = np.asarray(grid.y, dtype=float)
+    Z = np.asarray(grid.Z, dtype=float)
+    if y.size < 2:
+        return None
+    if y[0] > y[-1]:
+        y, Z = y[::-1], Z[::-1]
+    if hi < y[0] or lo > y[-1]:
+        return None
+
+    def _row(v):
+        k = int(np.clip(np.searchsorted(y, v, side="right"), 1, y.size - 1))
+        y0, y1 = y[k - 1], y[k]
+        w = 0.0 if y1 == y0 else (v - y0) / (y1 - y0)
+        return (1.0 - w) * Z[k - 1] + w * Z[k]
+
+    m = (y >= lo) & (y <= hi)
+    ys, Zs = [y[m]], [Z[m]]
+    if y[0] < lo and not (y == lo).any():
+        ys.insert(0, np.array([lo]))
+        Zs.insert(0, _row(lo)[None, :])
+    if hi < y[-1] and not (y == hi).any() and hi > lo:
+        ys.append(np.array([hi]))
+        Zs.append(_row(hi)[None, :])
+    yn = np.concatenate(ys)
+    if yn.size < 2:
+        return None
+    meta = dict(grid.meta or {})
+    meta["y_crop"] = (lo, hi)
+    return SurfaceGrid(grid.x, yn, np.concatenate(Zs, axis=0), meta)
+
+
 def build_surface(records, x_key="wl", z_key="absorbance",
                   y_key="pressure_val", z_of=None, **kw):
     """Record-level builder: the app's trace records straight in.
