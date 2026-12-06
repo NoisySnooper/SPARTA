@@ -1,12 +1,12 @@
-"""Formula-editor UI tests (Phase F2): the visible half of formulas.py.
+"""Formula-editor UI tests: the visible half of formulas.py.
 
 formulas.py itself is covered by test_formulas.py; what is locked here is
 the wiring -- the derived column variants the App registers and fills, the
 Formulas section's CRUD and its built-in protection, the row dot as the ONE
 activation (formula -> Y axis -> figure), the missing-column skip and its
 status line, the separate-CSV export with its single provenance sidecar,
-and the preset round trip (including a preset whose formula no longer
-exists, and the mid-restore gap that used to freeze the program).
+and the preset round trip (including a preset whose formula does not
+exist, and the mid-restore gap that must not freeze the program).
 
 Runs against the suite's ONE shared App (tests/conftest.py); the shared reset
 fixture puts the shipped formulas back after every test.  Dialogs are opened
@@ -23,8 +23,9 @@ import pytest
 
 import app
 import formulas as F
-from conftest import (ROOT, gui, offscreen, shared_app, texts, toplevels,
-                      walk)
+from conftest import (gui, offscreen, quiesce, ROOT, shared_app, texts,
+                      toplevels, walk)
+import tkinter as tk
 
 USES_APP = True
 pytestmark = gui
@@ -121,7 +122,7 @@ def _editor_state(win):
 
 # ------------------------------------------------------- columns + arrays ---
 def test_derived_columns_are_registered_and_supplied_explicitly(a):
-    """F1's note: Phase F2 adds the defringed / smoothed variants with
+    """The defringed / smoothed variants come in with
     add_column, and the pure module picks them up unchanged.  The App then
     builds the arrays per record, never leaving them to the result-dict
     fallback: 'sample' in an engine result is the sample's NAME, and S must
@@ -368,7 +369,7 @@ def test_the_row_dot_reaches_every_y_picker_and_the_figure(a):
 
     assert a.active_qty.get() == q["key"]
     assert a.ydata.get() == TOKEN
-    # v1.4.8: the Plot-mode "Overlay Y" copy is gone; Axis + Quick Access
+    # no Plot-mode "Overlay Y" copy; Axis + Quick Access
     assert len(a._ydata_combos) == 2
     for cb in a._ydata_combos:
         assert list(cb.cget("values")) == ["absorbance", "sample",
@@ -465,7 +466,7 @@ def test_export_writes_one_csv_per_trace_plus_one_sidecar(a, tmp_path,
 def test_preset_carries_the_picked_key_and_a_stale_one_falls_back(a):
     """The stale case is also the freeze regression: a restore writes ydata
     BEFORE active_qty, so for one assignment the Y picker names a formula
-    that is not active. _channel used to get 'formula: ...' as a dict key,
+    that is not active. _channel must not get 'formula: ...' as a dict key:
     the KeyError reached _redraw_now, and its plot-error dialog hung the
     program."""
     _load(a, _res("Y04 fo90 1.39 GPa", 1.39))
@@ -496,3 +497,198 @@ def test_preset_carries_the_picked_key_and_a_stale_one_falls_back(a):
     a._redraw_now()
     ROOT.update()
     assert a.ax.get_ylabel() == "Pct T (%)"
+
+
+# ---------------------------------------------------------------------------
+# singletons
+# ---------------------------------------------------------------------------
+def _titled(title):
+    return [w for w in ROOT.winfo_children()
+            if isinstance(w, tk.Toplevel) and w.winfo_exists()
+            and w.title() == title]
+
+
+# ---- the formula editor's two house cards ---------------------------------
+def _editor_cards(a, win):
+    out = {}
+    for c in a._brand_cards:
+        if not (c.winfo_exists() and str(c).startswith(str(win))):
+            continue
+        lab = [k for k in c._title.winfo_children() if str(k.cget("text"))]
+        out[str(lab[0].cget("text"))] = c
+    return out
+
+
+def test_all_four_builtins_reach_the_panel_the_selector_and_the_plot(a):
+    """The shipped formula set, pinned end to end.
+
+    Reported as "the two new builtins do not appear in the formula
+    selector", which is exactly what a STALE build looks like: an older
+    package carries a two-entry BUILTINS and no t column.  Nothing between
+    the registry and the Y picker may drop one, so the whole chain is
+    asserted here rather than trusted.
+    """
+    want = ["Absorbance", "Transmittance", "Absorption coefficient", "A/t"]
+    assert [q["name"] for q in F.BUILTINS] == want
+    assert all(F.is_builtin(q) for q in F.default_quantities())
+
+    # ... they survive _load_quantities, whatever settings hold
+    was = a.settings.get("quantities")
+    try:
+        a.settings["quantities"] = [
+            {"name": "Mine", "expr": "A * 2", "unit": "", "latex": "",
+             "key": "Mine"}]
+        loaded = a._load_quantities()
+        assert [q["name"] for q in loaded][:4] == want
+        assert loaded[-1]["name"] == "Mine"
+    finally:
+        if was is None:
+            a.settings.pop("quantities", None)
+        else:
+            a.settings["quantities"] = was
+
+    # ... they are all rows in the panel, all four typeset, all locked
+    a._refresh_quantity_rows()
+    ROOT.update_idletasks()
+    rows = {k for k, _blk, _m in a._qty_rows}
+    keys = {q["key"] for q in a.quantities if F.is_builtin(q)}
+    assert keys <= rows, keys - rows
+    for q in a.quantities:
+        if not F.is_builtin(q):
+            continue
+        assert q["latex"], q["name"]
+        assert F.mathtext_problems(q["latex"]) == [], q["name"]
+
+    # ... and picking either NEW one arms the Y pickers with its token
+    for q in [x for x in a.quantities
+              if x["name"] in ("Absorption coefficient", "A/t")]:
+        a._qty_sel.set(q["key"])
+        a._on_qty_row_pick()
+        quiesce(a)                       # the pick queues a repaint we skip
+        assert a.active_qty.get() == q["key"], q["name"]
+        assert a.ydata.get() == "formula: " + q["name"], q["name"]
+        for cb in a._ydata_combos:
+            assert a.ydata.get() in list(cb.cget("values")), q["name"]
+    a._qty_sel.set("")
+    a.active_qty.set("")
+    a.ydata.set("absorbance")
+    quiesce(a)
+
+
+def test_formula_editor_singleton_but_duplicate_flow_survives(a):
+    with offscreen(a):
+        a._quantity_editor(None)
+        ROOT.update_idletasks()
+        a._quantity_editor(None)
+        ROOT.update_idletasks()
+        wins = _titled("New formula")
+        assert len(wins) == 1
+        # the Duplicate flow destroys the window first, so a fresh one
+        # must still be allowed through the guard
+        wins[0].grab_release()
+        wins[0].destroy()
+        ROOT.update_idletasks()
+        a._quantity_editor(None)
+        ROOT.update_idletasks()
+        wins = _titled("New formula")
+        assert len(wins) == 1
+        wins[0].grab_release()
+        wins[0].destroy()
+        ROOT.update_idletasks()
+
+
+def test_formula_editor_cards_layout_behaviour_and_minimum_size(a):
+    """The work column is an Input card and a Preview card beside the Guide;
+    the Input card is sized to its own content (nothing empty under the last
+    chip row) while Preview takes the slack, the
+    chips span the card width, the chip/caret behaviour still works, and the
+    window's minimum size fits all of it."""
+    seed = {"name": "Pct T", "unit": "%", "expr": "100 * (S - D) / (B - D)",
+            "latex": ""}
+    with offscreen(a):
+        win = a._quantity_editor(None, seed=dict(seed))
+        try:
+            win.update_idletasks()
+            cards = _editor_cards(a, win)
+            assert set(cards) == {"Input", "Preview", "Guide"}, sorted(cards)
+
+            inp = cards["Input"]
+            assert inp.grow == "x"
+            # a grow='x' card requests exactly its content height, so nothing
+            # empty can sit under the last line. _fit_height normally runs
+            # off <Map>/<Configure>, which an unmapped probe never gets.
+            inp._refresh()
+            want = inp._top_inset() + inp.body.winfo_reqheight() + inp.pad
+            assert abs(inp.winfo_reqheight() - want) <= 2, \
+                "Input card asks for %d px for %d px of content" % (
+                    inp.winfo_reqheight(), want)
+            assert int(inp.pack_info().get("expand", 0)) == 0, \
+                "the Input card expands and would leave dead ground"
+            assert cards["Preview"].winfo_reqheight() > 0
+
+            import formulas as _F
+            n_col = len(_F.column_legend())
+            n_fn = len(_F.function_names())
+            chips = [w for w in walk(inp) if w.winfo_class() == "Button"]
+            assert len(chips) == n_col + n_fn
+            rows = {}
+            for ch in chips:
+                rows.setdefault(str(ch.master), []).append(ch)
+            # The rows are a FLOOR that chip_rows raises until every chip
+            # fits (at App text size 15, pack would silently drop the
+            # last column chip). So: at least the requested
+            # 1 + 2, every chip placed, and the rows within one of each
+            # other in length.
+            assert len(rows) >= 3, "want >= 3 chip rows, got %d" % len(rows)
+            assert sum(len(v) for v in rows.values()) == n_col + n_fn
+            # every chip on a row narrow enough to hold it: the natural
+            # widths of one row must fit the work column's budget
+            _cf = a._F(-1, mono=True)
+            _budget = a._em() * 46
+            for _rk, _rv in rows.items():
+                _w = sum(_cf.measure(str(c.cget("text"))) + 4 * a._em()
+                         for c in _rv)
+                assert _w <= _budget * 1.05, (
+                    "chip row wants %d px of a %d px column" % (_w, _budget))
+            for ch in chips:
+                info = ch.pack_info()
+                assert int(info.get("expand", 0)) == 1, \
+                    "chip %r does not stretch" % str(ch.cget("text"))
+                assert str(info.get("fill")) == "x"
+
+            mw, mh = win.minsize()
+            assert mw >= min(win.winfo_screenwidth() - 80, win.winfo_reqwidth())
+            assert mh >= min(win.winfo_screenheight() - 140,
+                             win.winfo_reqheight())
+            assert (mw, mh) >= (660, 480)
+        finally:
+            win.destroy()
+            ROOT.update_idletasks()
+
+    with offscreen(a):
+        win = a._quantity_editor(None, seed={"name": "", "unit": "",
+                                             "expr": "", "latex": ""})
+        try:
+            win.update_idletasks()
+            ents = [w for w in walk(win) if w.winfo_class() == "TEntry"]
+            expr_e = ents[2]
+            byname = {str(c.cget("text")): c for c in walk(win)
+                      if c.winfo_class() == "Button"}
+            expr_e.focus_set()
+            byname["S"].invoke()
+            byname["log()"].invoke()
+            assert expr_e.get() == "Slog()"
+            # the caret is left INSIDE the function parentheses
+            assert expr_e.index("insert") == len("Slog(")
+            save = [w for w in walk(win)
+                    if w.__class__.__name__ == "RoundButton"
+                    and str(w.cget("text")) == "Save"]
+            assert save, "the Save button vanished"
+            assert str(save[0].cget("state")) == "disabled"
+            labs = [str(w.cget("text")) for w in walk(win)
+                    if w.winfo_class() == "Label"]
+            assert any(t.startswith("CSV column / file name:") for t in labs)
+            assert any(t.startswith("uses:") for t in labs)
+        finally:
+            win.destroy()
+            ROOT.update_idletasks()

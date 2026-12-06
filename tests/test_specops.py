@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import specops as so  # noqa: E402
+import smoothing
 
 
 # ---------------------------------------------------------------- helpers
@@ -259,3 +260,57 @@ def test_no_gui_imports():
         src = fh.read()
     assert not re.search(r"^\s*(import|from)\s+(tkinter|matplotlib)",
                          src, re.M)
+
+
+# ------------------------------------------------------------------- clamp -
+def _legacy_density(y, win, min_pts):
+    """smoothing._density without the window clamp, as a reference."""
+    finite = np.isfinite(y).astype(float)
+    half = int(win // 2)
+    kernel = np.ones(2 * half + 1)
+    counts = np.convolve(finite, kernel, mode="same")
+    y[counts < min_pts] = np.nan
+
+
+def _noisy(n, seed=1):
+    rng = np.random.default_rng(seed)
+    x = np.linspace(400.0, 1000.0, n)
+    y = 0.8 + 0.3 * np.sin(x / 37.0) + 0.02 * rng.standard_normal(n)
+    y[n // 7] = 9.9                  # saturation hit
+    y[n // 5:n // 5 + 3] = np.nan    # a NaN island
+    y[n // 3] += 1.5                 # a spike for Hampel
+    y[2 * n // 3] += 0.9             # a jump for step 5
+    return x, y
+
+
+def test_smoothing_clamp_leaves_normal_traces_byte_identical(monkeypatch):
+    """The window clamp must be invisible on every trace long enough for
+    the requested window: the output is compared BYTE FOR BYTE against the
+    pre-fix _density, not merely 'close'.  Four (length, window) pairs cover
+    the shape of the space: a real spectrum, the shortest trace the clamp
+    still leaves alone, and both odd/even window parities."""
+    for n, win in ((5360, 50), (2000, 49), (101, 50), (51, 1)):
+        x, y = _noisy(n)
+        params = dict(smoothing.DEFAULTS, density_win=win)
+        monkeypatch.setattr(smoothing, "_density", _legacy_density)
+        before = smoothing.smooth_curve(x, y, params)
+        monkeypatch.undo()
+        after = smoothing.smooth_curve(x, y, params)
+        assert (np.ascontiguousarray(before, dtype="<f8").tobytes()
+                == np.ascontiguousarray(after, dtype="<f8").tobytes()), (n, win)
+
+
+def test_smoothing_degenerate_length_or_window_does_not_crash():
+    """np.convolve(mode='same') returns max(len(y), len(kernel)), so a
+    kernel longer than the trace produced a mask longer than y:
+    'IndexError: boolean index did not match indexed array' for any trace
+    of <= density_win points (and ValueError at length 0).  The clamp turns
+    an absurd window into 'the whole trace', which is what was asked for."""
+    for n in (0, 1, 2, 12, 50, 51):
+        x, y = (np.linspace(400.0, 1000.0, n), np.linspace(0.1, 1.0, n))
+        assert len(smoothing.smooth_curve(x, y)) == n, n
+    x, y = _noisy(5360)
+    for win in (6000, 100000, 0, -5):
+        out = smoothing.smooth_curve(x, y, dict(smoothing.DEFAULTS,
+                                                density_win=win))
+        assert len(out) == 5360, win

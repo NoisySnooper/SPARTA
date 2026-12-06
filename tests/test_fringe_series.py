@@ -1,39 +1,12 @@
-"""R15-C: session continuity -- dataset keys, per-point inputs, markers.
-
-Matthew's third piece of feedback was that session saving and defringing
-"need real design integration between the two programs".  Recon found the
-gap underneath it: our continuity file wrote ONE copy of the live controls
-under every point and never read any of it back, and the per-trace state was
-filed under the display label, so two series that both held a 20 GPa point
-shared one set of notches, role glyphs and fits.
-
-This file pins the fix, against his design (defringe_dac.py 9156-9281,
-11129-11416, 13309-13347, 14622-14828):
-
-  * IDENTITY -- state is keyed by "stem:<file stem>", the label is display
-    only, and a folder switch does not leak one series' work into the next;
-  * INPUTS -- each point's numbers, notch list, low-pass and role glyphs
-    round-trip through series_continuity.json, in his blocks with his key
-    names, and a file his program wrote survives a trip through ours with
-    the fields we have no control for intact (including rect_fit_mode,
-    which his own reader drops);
-  * MARKERS -- the pressure dropdown decorates each point with its state
-    against the file on disk, and every read of the dropdown normalises the
-    decoration away again;
-  * SEEDING -- a point with nothing recorded opens on the nearest preceding
-    committed point, in his order;
-  * P4 -- a redraw request does not empty the compute cache.
-
-Runs against the suite's ONE shared App (tests/conftest.py).
-"""
-import json
-import os
-
-import numpy as np
-import pytest
+"""The series file: points, seeds, markers and files the source program wrote."""
 
 import fringe_panel
+import json
+import numpy as np
+import os
+import pytest
 from conftest import gui, make_result, shared_app
+from helpers import _folder
 
 USES_APP = True
 pytestmark = gui
@@ -99,88 +72,6 @@ def _rec(label, stem, pval, branch="C"):
     return r
 
 
-def _folder(a, fw, path, recs, label=None):
-    """Make `recs` the working set as though the folder had been loaded."""
-    a.results = []
-    fw._local = {"folder": str(path), "recs": list(recs), "app_sig": ()}
-    fw._dk_cache = {}
-    fw._dk_sig = None
-    fw._label = label if label is not None else recs[0]["label"]
-    fw._invalidate_json_cache()
-
-
-# ---------------------------------------------------------------------------
-# 1. identity: the file stem, not the display label
-# ---------------------------------------------------------------------------
-def test_dataset_key_is_the_stem(a, fw, tmp_path):
-    recs = [_rec("20 GPa", "y03_ch29_20p0", 20.0)]
-    _folder(a, fw, tmp_path, recs)
-    assert fw._dkey() == "stem:y03_ch29_20p0"
-    assert fw._stem_from_key(fw._dkey()) == "y03_ch29_20p0"
-
-
-def test_two_series_do_not_share_a_pressure_label(a, fw, tmp_path):
-    """The bug B found: two folders, both with a 20 GPa point, one state."""
-    one = tmp_path / "seriesA"
-    two = tmp_path / "seriesB"
-    one.mkdir()
-    two.mkdir()
-    _folder(a, fw, one, [_rec("20 GPa", "a_20p0", 20.0)])
-    fw._ch("Sample")["user_centers"] = [12.5]
-    key_a = fw._dkey()
-
-    _folder(a, fw, two, [_rec("20 GPa", "b_20p0", 20.0)])
-    key_b = fw._dkey()
-    assert key_a != key_b
-    assert fw._ch("Sample")["user_centers"] == []
-    assert fw._chan[(key_a, "Sample")]["user_centers"] == [12.5]
-
-
-def test_folder_switch_clears_the_working_set(a, fw, tmp_path):
-    one = tmp_path / "one"
-    two = tmp_path / "two"
-    one.mkdir()
-    two.mkdir()
-    _folder(a, fw, one, [_rec("5 GPa", "a_5p0", 5.0)])
-    fw._ch("Sample")["user_centers"] = [9.0]
-    fw._commit()
-    assert fw._disk and fw._inputs
-    fw._clear_series_state()
-    assert fw._chan == {} and fw._trace == {}
-    assert fw._disk == {} and fw._inputs == {}
-    assert fw._fits == {} and fw._fit_history == []
-
-
-def test_notch_override_rows_use_the_stem(a, fw, tmp_path):
-    _folder(a, fw, tmp_path, [_rec("20 GPa", "y03_20p0", 20.0)])
-    ch = fw._ch("Sample")
-    ch["default_centers"] = [11.0]
-    ch["widths"] = {11.0: 2.5}
-    rows = [r for r in fw.notch_override_rows() if r[0] == "y03_20p0"]
-    assert rows and rows[0][1] == "Sample"
-    assert rows[0][2] == pytest.approx(11.0)
-
-
-def test_a_legacy_session_payload_is_adopted_when_its_record_arrives(a, fw,
-                                                                     tmp_path):
-    """A pre-stem payload keys traces by label; the stem is only knowable
-    once the record exists, so the row waits (his key migration note)."""
-    fw._disk_legacy = {"20 GPa": {"chan": {"Sample":
-                                           {"user_centers": [13.0],
-                                            "removed": [], "unticked": [],
-                                            "user_fundamental": None,
-                                            "widths": {}}},
-                                  "roles": {}, "solved": None}}
-    fw._adopt_legacy_disk()
-    assert fw._disk_legacy, "no record yet: the row stays put"
-    _folder(a, fw, tmp_path, [_rec("20 GPa", "y03_20p0", 20.0)])
-    fw._adopt_legacy_disk()
-    assert fw._disk_legacy == {}
-    assert fw._disk["stem:y03_20p0"]["chan"]["Sample"]["user_centers"] \
-        == [13.0]
-    fw._disk_legacy = {}
-
-
 # ---------------------------------------------------------------------------
 # 2. per-point inputs round-trip
 # ---------------------------------------------------------------------------
@@ -202,6 +93,52 @@ def _commit_point(fw, centres=(11.0, 22.0), t="21", ns="1.7"):
     finally:
         fw._suspend = False
     fw._commit()
+
+# ---------------------------------------------------------------------------
+# his file: read it, keep what we have no control for, write it back
+# ---------------------------------------------------------------------------
+HIS_FILE = {
+    "schema": "fft_gui_series/v2",
+    "series_label": "Y03_ch29_Nov2025_ProcessedCSV",
+    "materials": {"names": {"anvil": "diamond", "medium": "Ar",
+                            "sample": "olivine", "layer2": "KCl"},
+                  "layer2_model": "KCl", "layer2": True,
+                  "medium_model": "Ar",
+                  "rect_fit_mode": "shoulder"},
+    "eos": {"selections": {"L": [], "t_layer2": [], "t_s": []},
+            "anchors": []},
+    "points": {"stem:y03_20p0": {"label": "20 GPa", "stem": "y03_20p0",
+                                 "pressure_gpa": 20.0, "pressure": 20.0,
+                                 "branch": "C", "sample_um": 18.0}},
+    "inputs": {"stem:y03_20p0": {
+        "nums": {"n_diamond": "2.4168", "n_medium": "1.28",
+                 "n_sample": "1.66", "n_layer2": "1.49",
+                 "d2_um": "3", "t_um": "24", "d1_um": "2"},
+        "notch": {"Sample": {"user": [21.0], "desel": [], "removed": [],
+                             "widths": {"12.0": 3.0}, "fund": 12.0},
+                  "Background": {"user": [], "desel": [], "removed": [],
+                                 "widths": {}, "fund": None}},
+        "fitn": {"Background": 1.31, "Sample": 1.62},
+        "his_own_block": {"kept": True}}},
+}
+
+
+def _write_his_file(folder):
+    p = os.path.join(str(folder), fringe_panel.SERIES_FILE)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(HIS_FILE, f, indent=2)
+    return p
+
+
+# ---------------------------------------------------------------------------
+# 4. seed a fresh point from the preceding one
+# ---------------------------------------------------------------------------
+def _series_of(a, fw, tmp_path):
+    recs = [_rec("5 GPa", "s_5p0", 5.0), _rec("10 GPa", "s_10p0", 10.0),
+            _rec("20 GPa", "s_20p0", 20.0),
+            _rec("10 GPa (D)", "s_10p0d", 10.0, branch="D")]
+    _folder(a, fw, tmp_path, recs, label="5 GPa")
+    return recs
 
 
 def test_input_snapshot_uses_his_blocks(a, fw, tmp_path):
@@ -256,42 +193,6 @@ def test_points_are_keyed_by_stem_in_the_file(a, fw, tmp_path):
     assert list(payload["points"]) == ["stem:y03_20p0"]
     assert payload["points"]["stem:y03_20p0"]["label"] == "20 GPa"
     assert payload["schema"] == fringe_panel.SERIES_SCHEMA
-
-
-# ---------------------------------------------------------------------------
-# his file: read it, keep what we have no control for, write it back
-# ---------------------------------------------------------------------------
-HIS_FILE = {
-    "schema": "fft_gui_series/v2",
-    "series_label": "Y03_ch29_Nov2025_ProcessedCSV",
-    "materials": {"names": {"anvil": "diamond", "medium": "Ar",
-                            "sample": "olivine", "layer2": "KCl"},
-                  "layer2_model": "KCl", "layer2": True,
-                  "medium_model": "Ar",
-                  "rect_fit_mode": "shoulder"},
-    "eos": {"selections": {"L": [], "t_layer2": [], "t_s": []},
-            "anchors": []},
-    "points": {"stem:y03_20p0": {"label": "20 GPa", "stem": "y03_20p0",
-                                 "pressure_gpa": 20.0, "pressure": 20.0,
-                                 "branch": "C", "sample_um": 18.0}},
-    "inputs": {"stem:y03_20p0": {
-        "nums": {"n_diamond": "2.4168", "n_medium": "1.28",
-                 "n_sample": "1.66", "n_layer2": "1.49",
-                 "d2_um": "3", "t_um": "24", "d1_um": "2"},
-        "notch": {"Sample": {"user": [21.0], "desel": [], "removed": [],
-                             "widths": {"12.0": 3.0}, "fund": 12.0},
-                  "Background": {"user": [], "desel": [], "removed": [],
-                                 "widths": {}, "fund": None}},
-        "fitn": {"Background": 1.31, "Sample": 1.62},
-        "his_own_block": {"kept": True}}},
-}
-
-
-def _write_his_file(folder):
-    p = os.path.join(str(folder), fringe_panel.SERIES_FILE)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(HIS_FILE, f, indent=2)
-    return p
 
 
 def test_his_file_loads(a, fw, tmp_path):
@@ -375,17 +276,6 @@ def test_the_dropdown_carries_the_marker(a, fw, tmp_path):
     assert fw.trace_v.get() == "20 GPa ✓"
     # ...and the pick handler still finds the point
     assert fw._plain_label(fw.trace_v.get()) == "20 GPa"
-
-
-# ---------------------------------------------------------------------------
-# 4. seed a fresh point from the preceding one
-# ---------------------------------------------------------------------------
-def _series_of(a, fw, tmp_path):
-    recs = [_rec("5 GPa", "s_5p0", 5.0), _rec("10 GPa", "s_10p0", 10.0),
-            _rec("20 GPa", "s_20p0", 20.0),
-            _rec("10 GPa (D)", "s_10p0d", 10.0, branch="D")]
-    _folder(a, fw, tmp_path, recs, label="5 GPa")
-    return recs
 
 
 def test_seed_takes_the_nearest_lower_pressure(a, fw, tmp_path):
@@ -476,104 +366,3 @@ def test_series_diff_names_the_pending_work(a, fw, tmp_path):
     fw._record_point()
     why = fw._series_diff()
     assert why and any("20 GPa" in w for w in why), why
-
-
-# ---------------------------------------------------------------------------
-# 6. P4: a redraw request keeps the compute cache
-# ---------------------------------------------------------------------------
-def test_invalidate_keeps_the_compute_cache(a, fw, tmp_path, monkeypatch):
-    _folder(a, fw, tmp_path, [_rec("20 GPa", "y03_20p0", 20.0)])
-    calls = []
-    real = fringe_panel.compute_channel_fit
-
-    def counted(*args, **kw):
-        calls.append(kw.get("label"))
-        return real(*args, **kw)
-    monkeypatch.setattr(fringe_panel, "compute_channel_fit", counted)
-
-    fw._compute("Sample")
-    n1 = len(calls)
-    assert n1 == 1
-    fw._compute("Sample")
-    assert len(calls) == n1, "the same signature is served from the cache"
-    # the stub mirrors the real signature: `_invalidate` forwards keep_view
-    # (a low-pass drag and its release ask for a redraw that leaves the
-    # panels' limits alone), and a stub that swallowed it would hide the day
-    # the caller and the callee stop agreeing
-    monkeypatch.setattr(fw, "_request_redraw",
-                        lambda now=False, keep_view=False: None)
-    fw._invalidate()
-    fw._compute("Sample")
-    assert len(calls) == n1, "a redraw request does not empty the cache"
-
-
-def test_a_changed_signature_recomputes(a, fw, tmp_path, monkeypatch):
-    _folder(a, fw, tmp_path, [_rec("20 GPa", "y03_20p0", 20.0)])
-    calls = []
-    real = fringe_panel.compute_channel_fit
-
-    def counted(*args, **kw):
-        calls.append(kw.get("label"))
-        return real(*args, **kw)
-    monkeypatch.setattr(fringe_panel, "compute_channel_fit", counted)
-    fw._compute("Sample")
-    fw._ch("Sample")["user_centers"] = [15.0]
-    fw._compute("Sample")
-    assert len(calls) == 2
-
-
-def test_the_cache_stays_bounded(a, fw, tmp_path):
-    for i in range(80):
-        fw._cache[("stem:x%d" % i, "Sample", i)] = {"i": i}
-    _folder(a, fw, tmp_path, [_rec("20 GPa", "y03_20p0", 20.0)])
-    fw._compute("Sample")
-    assert len(fw._cache) <= 64 + 1
-
-
-# ---------------------------------------------------------------------------
-# 7. the notch list cannot re-enter itself (R3)
-# ---------------------------------------------------------------------------
-def test_a_width_commit_is_ignored_mid_rebuild(a, fw, tmp_path):
-    """Destroying the focused Entry emits <FocusOut>, which commits a width,
-    which asks for the redraw that rebuilds the list."""
-    import tkinter as tk
-    _folder(a, fw, tmp_path, [_rec("20 GPa", "y03_20p0", 20.0)])
-    ch = fw._ch("Sample")
-    ch["default_centers"] = [11.0]
-    var = tk.StringVar(value="4.0")
-    fw._rebuilding = True
-    try:
-        fw._set_width("Sample", 11.0, var)
-        assert 11.0 not in ch["widths"]
-    finally:
-        fw._rebuilding = False
-    fw._set_width("Sample", 11.0, var)
-    assert ch["widths"][11.0] == pytest.approx(4.0)
-
-
-# ---------------------------------------------------------------------------
-# 8. D2: the fine window follows the acquisition date
-# ---------------------------------------------------------------------------
-def test_the_fine_window_follows_the_folder_date(a, fw, tmp_path):
-    old = tmp_path / "Y03_ch29_Jun2025_ProcessedCSV"
-    new = tmp_path / "Y03_ch29_Nov2025_ProcessedCSV"
-    old.mkdir()
-    new.mkdir()
-    rec = _rec("20 GPa", "y03_20p0", 20.0)
-    _folder(a, fw, old, [rec])
-    assert fw._dataset_year_month(rec) == (2025, 6)
-    lo_old = fw._cfg_for(rec).fine_wn_lo
-    _folder(a, fw, new, [rec])
-    assert fw._dataset_year_month(rec) == (2025, 11)
-    lo_new = fw._cfg_for(rec).fine_wn_lo
-    assert lo_new != lo_old, "Nov 2025 on: the 11200 cm^-1 band"
-
-
-def test_no_date_keeps_the_legacy_window(a, fw, tmp_path):
-    plain = tmp_path / "spectra"
-    plain.mkdir()
-    rec = _rec("20 GPa", "y03_20p0", 20.0)
-    _folder(a, fw, plain, [rec])
-    assert fw._dataset_year_month(rec) is None
-    cfg = fw._cfg_for(rec)
-    assert cfg.fine_wn_lo == fringe_panel.FringeConfig().fine_wn_lo

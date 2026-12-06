@@ -1,4 +1,4 @@
-"""Formula-editor tests (Phase F1): whitelist evaluator, mathtext renderer,
+"""Formula-editor tests: whitelist evaluator, mathtext renderer,
 quantity model, CSV writer.
 
 Pure module tests, no Tk. The safety battery is the point of the first
@@ -17,6 +17,9 @@ import numpy as np
 import pytest
 
 import formulas as F
+import app
+import fringe_apply
+import inspect
 
 
 # ---- safety battery -------------------------------------------------------
@@ -222,7 +225,7 @@ def test_alias_resolution_in_expression_and_in_data():
 
 
 def test_new_column_needs_no_evaluator_change():
-    """Phase F2 adds defringed / smoothed columns with add_column(); the
+    """Defringed / smoothed columns come in with add_column(); the
     evaluator and the renderer must pick them up as they are."""
     F.add_column("Sf", "Sample counts, defringed", "S_{f}", ("sample_defr",))
     try:
@@ -357,7 +360,7 @@ def test_quantity_json_roundtrip_and_key_slugs():
 
 
 def test_builtins_are_flagged_evaluate_and_copies_are_independent():
-    """The shipped set is Absorbance / Transmittance plus the two v1.4.9
+    """The shipped set is Absorbance / Transmittance plus the two
     thickness quantities; every one evaluates over the standard columns."""
     assert [q["name"] for q in F.BUILTINS] == [
         "Absorbance", "Transmittance", "Absorption coefficient", "A/t"]
@@ -444,3 +447,133 @@ def test_write_quantity_csv(tmp_path):
     with pytest.raises(F.FormulaError):
         F.write_quantity_csv(str(tmp_path / "x.csv"), np.ones(3), np.ones(4),
                              F.BUILTINS[0])
+
+
+# ---------------------------------------------------------------------------
+# synthetic traces
+# ---------------------------------------------------------------------------
+WL = np.linspace(400.0, 1000.0, 1200)
+
+
+NT_NM = 25_000.0                     # 25 um of optical thickness
+
+
+def _fringed(amp=0.12):
+    """A raw counts channel carrying one clean diamond fringe at NT_NM."""
+    base = 1000.0 + 200.0 * np.exp(-((WL - 700.0) / 120.0) ** 2)
+    return base * (1.0 + amp * np.cos(2 * np.pi * 2 * NT_NM / WL))
+
+
+def _unfringed(seed=1):
+    """A raw counts channel the Fisher gate refuses (checked below)."""
+    rs = np.random.RandomState(seed)
+    return 1000.0 + 0.5 * WL + rs.normal(0.0, 20.0, WL.size)
+
+
+# ===========================================================================
+# 6. the program says which symbols follow the switch
+# ===========================================================================
+def test_the_symbol_hint_names_the_defringed_variants():
+    """A formula written over A is raw BY DESIGN, and the reader must be told
+    so where they work, or it reads as 'df does nothing'."""
+    note = app.DF_SYMBOL_NOTE
+    for sym in ("A, S, B and D", "raw", "Af", "Sf", "Bf", "Defringe switch"):
+        assert sym in note, "the hint does not mention %r" % sym
+    assert "defringed" in note
+    assert "—" not in note                 # STE: no em dashes
+    src = inspect.getsource(app)
+    # said in BOTH Y-axis pickers and in the formula editor's Guide
+    assert src.count("DF_SYMBOL_NOTE") >= 4, \
+        "the note is defined but not printed in all three places"
+    # ...and in the in-app guide's own DATA > FORMULAS block, which is where
+    # the reader meets the symbols.  That block lives in PANEL_GUIDE (the
+    # Guide window's text).  app.INFO_TEXT is the short reference card next
+    # to it -- absorbance, x-axis units, CSV naming, 1737 characters, no
+    # formulas section at all -- so the clause could never have gone there.
+    # The clause is wrapped at 72 columns and the block may be re-wrapped, so it is matched over collapsed whitespace: the words are
+    # what the reader needs, the line break is the formatter's business.
+    assert "stay raw whatever the df" in " ".join(app.PANEL_GUIDE.split())
+    assert "DATA > FORMULAS" in app.PANEL_GUIDE
+
+
+# ---------------------------------------------------------------------------
+# the synthetic data really is what the tests assume
+# ---------------------------------------------------------------------------
+def test_thickness_fixtures_are_detected_and_refused_as_intended():
+    r = fringe_apply.clean_channel(WL, _fringed())
+    assert r["applied"] and abs(r["nt_um"] - NT_NM * 1e-3) < 0.5
+    r = fringe_apply.clean_channel(WL, _unfringed())
+    assert not r["applied"] and r["nt_um"] is None
+    nt, _pv = fringe_apply.detect_nt(WL, _fringed())
+    assert nt is not None and abs(nt - NT_NM * 1e-3) < 0.5
+    assert fringe_apply.detect_nt(WL, _unfringed())[0] is None
+
+
+# ---------------------------------------------------------------------------
+# formulas.py: the new column and the two builtins (pure, no GUI)
+# ---------------------------------------------------------------------------
+def test_t_is_a_registered_column_and_both_builtins_are_well_formed():
+    assert "t" in F.column_names()
+    assert F.canonical("thickness") == "t"
+    assert any(c["name"] == "t" for c in F.column_legend())
+    for name in ("Absorption coefficient", "A/t"):
+        q = next(x for x in F.BUILTINS if x["name"] == name)
+        assert F.validate_quantity(q, taken=[]) == []
+        assert F.mathtext_problems(q["latex"]) == []
+        assert F.is_builtin(q)
+
+
+def test_alpha_and_a_over_t_are_numerically_right():
+    """alpha = ln(10) * A / t_cm, with t handed in as um; A/t stays per-um;
+    and a NaN thickness propagates rather than guessing."""
+    alpha = next(x for x in F.BUILTINS
+                 if x["name"] == "Absorption coefficient")
+    assert alpha["unit"] == "cm^-1"
+    A = np.array([0.5, 1.0, 2.0])
+    got = F.evaluate_quantity(alpha, {"A": A, "t": np.full(3, 25.0)})
+    assert np.allclose(got, np.log(10.0) * A / (25.0 * 1e-4),
+                       rtol=0, atol=1e-9)
+    # the factor really is the um -> cm one: 10 um of the same A must give
+    # 2.5x the coefficient of 25 um
+    got10 = F.evaluate_quantity(alpha, {"A": A, "t": np.full(3, 10.0)})
+    assert np.allclose(got10 / got, 2.5, rtol=1e-12)
+    assert np.isnan(F.evaluate_quantity(
+        alpha, {"A": np.array([0.5, 1.0]), "t": np.full(2, np.nan)})).all()
+
+    aot = next(x for x in F.BUILTINS if x["name"] == "A/t")
+    assert aot["unit"] == "um^-1"
+    out = F.evaluate_quantity(aot, {"A": np.array([0.5]),
+                                    "t": np.array([25.0])})
+    assert abs(float(out[0]) - 0.02) < 1e-12
+
+
+# ---------------------------------------------------------------------------
+# decompression lists: the user-supplied CSV that flags D traces
+# on a dataset whose file names carry no _D tag
+# ---------------------------------------------------------------------------
+def test_the_dlist_parser_reads_every_shape_these_files_come_in():
+    """Pure classmethod, no App: one loop over the spellings, because the
+    rule is 'be tolerant', not 'be tolerant about commas'."""
+    p = app.App._parse_dlist
+    nine = [0, 0.3, 7.1, 11.2, 18.8, 26, 35, 43.1, 46.5]
+
+    # the real fixture: June2026/Arch29 D List.csv
+    assert p("pressure_GPa\n0\n0.3\n7.1\n11.2\n18.8\n26\n35\n43.1\n46.5\n") \
+        == nine
+    for text in (
+            "\n".join(str(v) for v in nine),                  # bare column
+            "PRESSURE_GPA\r\n" + "\r\n".join(str(v) for v in nine),
+            '"pressure_gpa"\n' + "\n".join('"%s"' % v for v in nine),
+            "p_gpa;" + ";".join("x" for _ in range(2)) + "\n"
+            + "\n".join("%s;9;9" % v for v in nine),
+            "gpa\t junk\n" + "\n".join("%s\t 42" % v for v in nine)):
+        assert p(text) == nine, text[:40]
+
+    # a named column is the ONLY column read: a second numeric column (a
+    # temperature, a run number) must not be taken for pressures
+    assert p("run,pressure_GPa,T_K\n1,7.1,300\n2,18.8,300\n") == [7.1, 18.8]
+    # with no header every number counts, and 'p' stands in for the point
+    assert p("18p8\n26\n") == [18.8, 26.0]
+    # rubbish is dropped, never guessed at
+    assert p("") == []
+    assert p("pressure_GPa\nabc\n-\n7.1\n") == [7.1]

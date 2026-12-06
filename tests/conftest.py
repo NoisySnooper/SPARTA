@@ -6,21 +6,20 @@ Five jobs:
   engine / fringe_apply / app no matter where pytest is launched from;
 
 * point the app at a throwaway settings file so a test run can never write
-  into the live ``.quicklook_settings.json`` (it used to clobber the saved
+  into the live ``.quicklook_settings.json`` (that file holds the user's
   folders and theme);
 
-* point the crash log at a throwaway file for the same reason.  R17 gave
-  the App a ``report_callback_exception`` handler that appends every dead
+* point the crash log at a throwaway file for the same reason.  The App's
+  ``report_callback_exception`` handler appends every dead
   Tk callback to ``sparta_errors.log`` beside the program, and a suite that
   deliberately raises inside callbacks would otherwise grow that file in
   the repository.  The session fixture below redirects it and then checks
   that nothing wrote one anyway;
 
 * own the ONE off-screen Tk root and the ONE App the whole GUI suite
-  shares.  Every module used to build its own App on the shared root, and
-  every relayout, theme switch and ``update()`` then paid for all eight
-  trees: a single theme switch costs ~1.9 s with one App and ~17 s with
-  eight.  That multiplier was most of the old suite's wall time;
+  shares.  Every extra App tree on the root makes every relayout, theme
+  switch and ``update()`` pay again: one theme switch costs ~1.9 s with
+  one App and ~17 s with eight;
 
 * keep that App quiet between tests: the after-jobs an App queues for
   itself (the coalesced repaint, the undo snapshot, the rescan poll) are
@@ -32,6 +31,7 @@ that is what arms the reset fixture below.  See ``tests/TESTING_POLICY.md``.
 """
 import contextlib
 import os
+import re
 import sys
 import tempfile
 
@@ -62,17 +62,48 @@ OFF = "+3200+100"          # the project's off-screen probe position
 
 try:
     import tkinter as tk
-    # This Windows Store Python cannot spin up a SECOND Tk interpreter, so
-    # there is exactly one root for the whole session and it stays withdrawn.
-    ROOT = tk._default_root or tk.Tk()
-    ROOT.withdraw()
-    HAVE_GUI = True
-except Exception:                                       # no display / no Tk
+except Exception:                                       # no Tk at all
     tk = None
-    ROOT = None
-    HAVE_GUI = False
 
-gui = pytest.mark.skipif(not HAVE_GUI, reason="no Tk display")
+# This Windows Store Python cannot spin up a SECOND Tk interpreter, so there
+# is exactly one root for the whole session and it stays withdrawn.  It is
+# built on first use, not at import: the fast tier (``-m fast``) imports no
+# App module and must never build Tk.
+_ROOT = None
+_GUI_STATE = None            # None: not tried yet; then True or False
+_FAST_ONLY = False           # set by pytest_configure for a fast-only run
+
+
+def _root():
+    """The ONE Tk root, built on first use.  None when Tk cannot start."""
+    global _ROOT, _GUI_STATE
+    if _GUI_STATE is None:
+        if _FAST_ONLY:
+            raise RuntimeError("the fast tier must never build Tk")
+        try:
+            _ROOT = tk._default_root or tk.Tk()
+            _ROOT.withdraw()
+            _GUI_STATE = True
+        except Exception:                               # no display / no Tk
+            _ROOT = None
+            _GUI_STATE = False
+    return _ROOT
+
+
+def _have_gui():
+    _root()
+    return bool(_GUI_STATE)
+
+
+def __getattr__(name):
+    """``from conftest import ROOT / HAVE_GUI / gui`` builds the root then."""
+    if name == "ROOT":
+        return _root()
+    if name == "HAVE_GUI":
+        return _have_gui()
+    if name == "gui":
+        return pytest.mark.skipif(not _have_gui(), reason="no Tk display")
+    raise AttributeError(name)
 
 _APP = None
 
@@ -149,16 +180,21 @@ def shared_app():
     global _APP
     if _APP is None:
         CLIPBOARD.install()
-        _APP = app.App(ROOT)
+        _APP = app.App(_root())
+        # the first-run welcome card is booked for the first time the root
+        # maps, which in a suite is whichever test first realizes it: it
+        # would open inside an unrelated test.  test_guide_tour.py sets the
+        # key both ways itself when it tests the card.
+        _APP.settings["welcome_seen"] = True
         quiesce(_APP)
     return _APP
 
 
 def close_toplevels():
     """Destroy every dialog still standing, whoever opened it."""
-    if not HAVE_GUI:
+    if _ROOT is None:
         return
-    for w in list(ROOT.winfo_children()):
+    for w in list(_root().winfo_children()):
         if isinstance(w, tk.Toplevel):
             try:
                 w.grab_release()
@@ -182,7 +218,7 @@ def reset_app(a):
     # starts with nothing a slider could restyle in place of a rebuild
     for _name in ("_fast_ctx", "_fast_state", "_fast_layer"):
         setattr(a, _name, None)
-    # T2: the two formula refreshes at the end of this function rebuild the
+    # the two formula refreshes at the end of this function rebuild the
     # formula rows and re-run the Y pickers, and the NEXT test's update()
     # pays for the relayout they queue.  A test that never touched the
     # formula list leaves the shipped quantities, an empty pick and an
@@ -213,7 +249,7 @@ def reset_app(a):
     a.in_var.set("")               # not a preset var: it is workflow state
     a.auto_rescan.set(False)
     a.rescan_interval.set(30)
-    # R19: the EXPORT > DATA FILES ticks are settings state, not
+    # the EXPORT > DATA FILES ticks are settings state, not
     # preset state, so the preset loop above cannot restore them and
     # one test that ticks C/D-tagged would otherwise decide what the
     # next test writes to disk
@@ -224,7 +260,7 @@ def reset_app(a):
                 _v.set(_d)
         except Exception:
             pass
-    # R20: Crop belongs to one export, not to the next one
+    # Crop belongs to one export, not to the next one
     for _v in (a.crop_on, a.crop_min, a.crop_max):
         try:
             _v.set(False if _v is a.crop_on else "")
@@ -232,7 +268,7 @@ def reset_app(a):
             pass
     # the two status lines: cleared AND unpacked, the way _show_status
     # leaves them, so a test that asserts an empty section is not looking
-    # at a row the previous test packed (R20 2.5)
+    # at a row the previous test packed
     for _sl in ("_data_status", "_stl_status", "_export_status"):
         try:
             a._show_status(getattr(a, _sl, None), "")
@@ -268,7 +304,7 @@ def reset_app(a):
 # ------------------------------------------------------------- crash log ---
 @pytest.fixture(scope="session", autouse=True)
 def _no_error_log_in_the_repo():
-    """Keep the R17 crash log out of the tool folder, and prove it.
+    """Keep the crash log out of the tool folder, and prove it.
 
     Two halves.  Going in, the module constant and the App's per-instance
     override both point into the session tempdir, so a test that raises
@@ -321,20 +357,20 @@ def fresh_app():
 
     Its widgets are destroyed at teardown: an extra tree left standing would
     tax every later relayout in the session."""
-    if not HAVE_GUI:
+    if not _have_gui():
         pytest.skip("no Tk display")
     born = []
 
     def build():
-        before = set(str(w) for w in ROOT.winfo_children())
-        a = app.App(ROOT)
+        before = set(str(w) for w in _root().winfo_children())
+        a = app.App(_root())
         born.append((a, before))
         return a
 
     yield build
     for a, before in born:
         quiesce(a)
-        for w in list(ROOT.winfo_children()):
+        for w in list(_root().winfo_children()):
             if str(w) not in before:
                 try:
                     w.destroy()
@@ -382,33 +418,33 @@ def realized(size="1920x1080"):
     """Give the shared root REAL geometry for the length of the block, at the
     off-screen probe position, then put it back.  Nothing is ever visible:
     +3200+100 is outside the desktop."""
-    was = ROOT.winfo_geometry()
-    ROOT.geometry(size + OFF)
-    ROOT.deiconify()
+    was = _root().winfo_geometry()
+    _root().geometry(size + OFF)
+    _root().deiconify()
     for _ in range(3):
-        ROOT.update_idletasks()
-        ROOT.update()
+        _root().update_idletasks()
+        _root().update()
     try:
         yield
     finally:
-        ROOT.withdraw()
-        ROOT.geometry(was)
-        ROOT.update_idletasks()
+        _root().withdraw()
+        _root().geometry(was)
+        _root().update_idletasks()
 
 
 def open_dialog(fn, *args):
     """Call a dialog opener and return the Toplevel it created."""
-    before = set(str(w) for w in ROOT.winfo_children())
+    before = set(str(w) for w in _root().winfo_children())
     fn(*args)
-    ROOT.update_idletasks()
-    new = [w for w in ROOT.winfo_children()
+    _root().update_idletasks()
+    new = [w for w in _root().winfo_children()
            if str(w) not in before and w.winfo_class() == "Toplevel"]
     assert new, "no Toplevel appeared"
     return new[-1]
 
 
 def toplevels():
-    return [w for w in ROOT.winfo_children() if isinstance(w, tk.Toplevel)]
+    return [w for w in _root().winfo_children() if isinstance(w, tk.Toplevel)]
 
 
 # ---------------------------------------------------------------- walkers ---
@@ -470,7 +506,7 @@ def make_result(label, pval, n=40, dac="D", sample="S", pstr=None, tag=None,
                 wl=None, samp=None, bg=None, dark=None, absorb=None):
     """A minimal valid engine-style result dict with real absorbance.
 
-    Every GUI module used to carry its own near-identical copy of this."""
+    The one copy every GUI module uses."""
     import numpy as np
     wl = np.linspace(400.0, 1000.0, n) if wl is None else np.asarray(wl, float)
     n = wl.size
@@ -484,3 +520,57 @@ def make_result(label, pval, n=40, dac="D", sample="S", pstr=None, tag=None,
             "pressure_val": pval, "rep": 1, "branch_tag": tag,
             "wl": wl, "wn": 1e7 / wl, "absorbance": np.asarray(absorb, float),
             "dark_c": d, "bg_c": b, "samp_c": s}
+
+
+# ------------------------------------------------------------- the tiers ---
+_USES_APP_RE = re.compile(r"^USES_APP\s*=\s*True", re.M)
+
+
+def _fast_only(config):
+    """True when the -m expression can select no gui test."""
+    expr = (config.getoption("markexpr", "") or "").strip()
+    if not expr:
+        return False
+    try:
+        from _pytest.mark.expression import Expression
+        compiled = Expression.compile(expr)
+        return not compiled.evaluate(lambda name, **_kw: name == "gui")
+    except Exception:
+        return expr == "fast"
+
+
+def pytest_configure(config):
+    global _FAST_ONLY
+    config.addinivalue_line(
+        "markers", "fast: needs no Tk; its module does not set USES_APP")
+    config.addinivalue_line(
+        "markers", "gui: uses the shared App; its module sets USES_APP = True")
+    _FAST_ONLY = _fast_only(config)
+    if _FAST_ONLY and tk is not None:
+        def _no_tk(*_a, **_kw):
+            raise RuntimeError("the fast tier must never build Tk")
+        tk.Tk.__init__ = _no_tk
+
+
+def pytest_ignore_collect(collection_path, config):
+    """A fast-only run does not even import an App module."""
+    if not _FAST_ONLY or collection_path.suffix != ".py":
+        return None
+    if not collection_path.name.startswith("test_"):
+        return None
+    try:
+        text = collection_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return True if _USES_APP_RE.search(text) else None
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    """Every test is exactly one of fast / gui, decided by its module."""
+    for item in items:
+        mod = getattr(item, "module", None)
+        if getattr(mod, "USES_APP", False):
+            item.add_marker(pytest.mark.gui)
+        else:
+            item.add_marker(pytest.mark.fast)

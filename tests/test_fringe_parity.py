@@ -580,8 +580,7 @@ def parity():
                 peak_amp=c['rwf']['peak_amp'],
                 peak_phase=c['rwf']['peak_phase'])
 
-    # A 6 nm window at the red end of the synthetic spectrum, added in
-    # R15-G to look for the source-side abort the hardening test wants.
+    # A 6 nm window at the red end of the synthetic spectrum, there to look for the source-side abort the hardening test wants.
     # It did NOT produce one: both sides tier the sliver and agree on it
     # exactly (worst rel 0 over its own 51 values), so the two paths are
     # pinned on a short window as well. The abort branch stays unproved
@@ -1170,9 +1169,8 @@ def test_parity_run_window_fits_hardening(parity):
     aborted = [k for k in sorted(jobs)
                if isinstance(ref['run_window_fits'][k], str)]
     if not aborted:
-        # R15-G added synth_single@short (a 6 nm window) hunting for one and
-        # the source completed it too. Skipping loudly beats passing
-        # vacuously: a real abort case is v1.5.0 work.
+        # synth_single@short (a 6 nm window) hunts for one and the source
+        # completes it too. Skipping loudly beats passing vacuously.
         pytest.skip('no source-side abort among the tiering jobs '
                     '(a 6 nm window did not raise one either)')
     explained = []

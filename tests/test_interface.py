@@ -1,4 +1,4 @@
-"""v1.5.1 lane U: the interface pass.
+"""The interface: banners, simple view, busy cue and section help.
 
   * a Run that skipped files says so in a banner above the plot (with a
     Details list and Copy), never in a message box, and the next Run
@@ -238,7 +238,6 @@ def test_export_is_the_primary_button_beside_run(a):
     assert isinstance(a._export_data_btn, ttk.Button)
 
 
-
 @pytest.mark.parametrize("size", ["1024x640", "1280x800", "1600x1000"])
 def test_the_run_label_is_whole_at_every_width(a, size):
     """At the minimum window Run would be clipped to "Ru"; Open output
@@ -294,14 +293,6 @@ def test_the_status_line_drops_the_busy_text_afterwards(a, size):
         assert "Saving the figure" not in a._status_source()
         assert "shown: 3/3" in text
     quiesce(a)
-
-
-def test_the_four_blocking_calls_wear_the_cue():
-    import inspect
-    src = inspect.getsource(app.App)
-    for site in ("Loading the run", "Writing the data files",
-                 "Saving the figure", "Switching the theme"):
-        assert src.count('_busy_cue("%s' % site) == 1, site
 
 
 def test_an_export_restores_the_dialog_cursor(a, tmp_path):

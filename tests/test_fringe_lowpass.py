@@ -1,49 +1,16 @@
-"""R17-W1: the low-pass gesture, the removed-region shade, exact notch
-centres, and the no-fringe channel.
-
-Matthew tested v1.4.10 twice.  His second report was that "the low-pass does
-something unexpected past the large diamond-diamond FFT peak".  Three defects
-sat behind that sentence and this file pins all three, plus the two numeric
-drifts the parity audit found beside them:
-
-  * THE DRAG.  His handler rejects motion that has left the dragged channel's
-    own FFT panel and clamps x to [1, 200] intersected with the visible range
-    (defringe_dac 14033-14045).  Ours had neither, so a pointer that strayed
-    into the measured panel mid-drag wrote THAT panel's wavenumber -- 17867 --
-    into the cutoff: the tick still read on and the filter silently stopped
-    filtering.  Dragging right, past a large peak, is the gesture that leaves
-    the panel.  His release also keeps the zoom; ours snapped back to 0-140;
-  * THE SHADE.  His tints the removed region above the cutoff (13788).  It is
-    the only cue that says what the low-pass takes out.  Ours drew a dashed
-    line and a "N% removed" number that printed 0.0% while the cleaned curve
-    was visibly off raw -- a contradiction his window never offers;
-  * NO FRINGE, NO MASK.  His gates the whole notch stage on the detection
-    (17752).  47% of real channels have no fringe; ours low-passed them all
-    the same and drew a red curve 4-9% of full scale off raw at every cutoff;
-  * EXACT CENTRES.  His `_active_centers` keys by the rounded 0.01 um value
-    but keeps the MEASURED nm as the dict value.  Ours rebuilt nm as
-    key * 1000, so the moment a trace was opened in the workbench its cleaning
-    stopped matching the main plot, the CSVs and his program;
-  * THE THICKNESS READ.  `detect_nt` ran one full-range FFT where the cleaning
-    corroborates 2-of-3, so the number reported beside a cleaned spectrum was
-    not the n*t that cleaned it.
-
-The pure-module half needs no Tk.  The panel half runs against the suite's ONE
-shared App (tests/conftest.py).
-"""
-import numpy as np
-import pytest
+"""The low-pass cutoff drag and shade, spinbox ranges, measured notch centres, the no-fringe panel."""
 
 import fringe_apply
-import fringe_detect
 import fringe_panel
+import numpy as np
+import pytest
 from conftest import gui, make_result, shared_app, walk
+from helpers import _Ev, _flat, _quiet
 
 USES_APP = True
+pytestmark = gui
 
 NT_UM = 30.0
-NT_NM = NT_UM * 1000.0
-GATE = dict(halfwidth_um=3.0, nt_min_nm=8000.0, nt_max_nm=300000.0)
 
 
 # ---------------------------------------------------------------------------
@@ -56,31 +23,6 @@ def _fringed(nt_um=NT_UM, amp=0.06, n=1400, lo=500.0, hi=900.0):
     return wl, base * (1.0 + amp * np.cos(4.0 * np.pi * nt_um * 1000.0 / wl))
 
 
-def _flat(n=1400, lo=500.0, hi=900.0, seed=7):
-    """Counts with no fringe in them: a lamp envelope and a little noise."""
-    wl = np.linspace(lo, hi, n)
-    base = 1000.0 * (1.0 + 0.30 * (wl - lo) / (hi - lo))
-    rng = np.random.RandomState(seed)
-    return wl, base * (1.0 + 0.002 * rng.randn(n))
-
-
-def _two_peak(n=3000, lo=380.0, hi=1050.0):
-    """A long fringe on the red side and a strong SHORT one on the blue.
-
-    The full range alone latches on the short peak; the narrow fit window and
-    the wide window both see the long one and agree.  This is r16-B's finding
-    F1 reproduced: the demo channel read 8.99 um from the full window while
-    the cleaning notched 26.39 um.
-    """
-    wl = np.linspace(lo, hi, n)
-    base = 1000.0 * (1.0 + 0.3 * (wl - lo) / (hi - lo))
-    w_short = np.clip((650.0 - wl) / 250.0, 0.0, 1.0)
-    w_long = np.clip((wl - 620.0) / 120.0, 0.0, 1.0)
-    return wl, base * (1.0
-                       + 0.05 * w_long * np.cos(4.0 * np.pi * 26000.0 / wl)
-                       + 0.25 * w_short * np.cos(4.0 * np.pi * 9000.0 / wl))
-
-
 def _rec(label, pval, stem=None, flat=False):
     """An engine-style record whose raw channels carry a fringe, or none."""
     wl, samp = (_flat() if flat else _fringed())
@@ -90,149 +32,6 @@ def _rec(label, pval, stem=None, flat=False):
     if stem:
         r["stem"] = stem
     return r
-
-
-# ===========================================================================
-# 1. NO FRINGE, NO MASK  (D1, at the source)
-# ===========================================================================
-def test_the_core_runs_no_mask_without_a_detection():
-    """His gate (17752).  No accepted n*t, no notch and no low-pass."""
-    wl, y = _flat()
-    fit, I_notch, nt, defaults = fringe_detect.compute_channel_fit(
-        wl, y, run_fits=False, notch_centers_nm=[], lowpass=True,
-        lp_cutoff_um=8.0)
-    assert nt is None and defaults == []
-    assert fit["no_fringe"] is True
-    assert np.isnan(I_notch).all()
-    assert "I_notch_1x" not in (fit["fft_info"] or {})
-
-
-def test_a_named_centre_needs_a_detection_too():
-    """The gate is on the DETECTION, so it governs the picks as well."""
-    wl, y = _flat()
-    fit, I_notch, nt, _d = fringe_detect.compute_channel_fit(
-        wl, y, run_fits=False, notch_centers_nm=[12000.0],
-        notch_halfwidths_um=[3.0])
-    assert nt is None
-    assert np.isnan(I_notch).all()
-    assert "I_notch_1x" not in (fit["fft_info"] or {})
-
-
-def test_the_three_states_still_hold_once_a_fringe_is_there():
-    """[] is a decision, and the low-pass is independent of the LIST."""
-    wl, y = _fringed()
-    empty, _I, nt, _d = fringe_detect.compute_channel_fit(
-        wl, y, run_fits=False, notch_centers_nm=[])
-    assert nt is not None
-    assert np.allclose(empty["fft_info"]["I_notch_1x"], y,
-                       rtol=0, atol=1e-6 * np.ptp(y))
-
-    lp_only, _I2, _nt2, _d2 = fringe_detect.compute_channel_fit(
-        wl, y, run_fits=False, notch_centers_nm=[], lowpass=True,
-        lp_cutoff_um=8.0)
-    got = lp_only["fft_info"]["I_notch_1x"]
-    assert not np.allclose(got, y, rtol=0, atol=1e-6 * np.ptp(y))
-    assert np.ptp(got) < np.ptp(y)
-
-
-def test_clean_channel_hands_back_the_input_on_a_fringe_free_channel():
-    wl, y = _flat()
-    out = fringe_apply.clean_channel(wl, y, notch_centers_nm=[], lowpass=True,
-                                     lp_cutoff_um=8.0, **GATE)
-    assert out["applied"] is False
-    assert out["nt_um"] is None
-    assert np.array_equal(out["clean"], y)
-    assert out["clean"] is not y                  # a copy, not the caller's
-
-
-# ===========================================================================
-# 2. THE THICKNESS READ  (D7)
-# ===========================================================================
-def test_detect_nt_is_the_cleanings_own_n_t():
-    """The read and the cleaning corroborate the same 2 of 3 windows.
-
-    Before R17 this ran ONE full-range FFT, which on this spectrum latches on
-    the short blue-side fringe -- 8.9 um against the 26.4 um the mask uses.
-    """
-    wl, y = _two_peak()
-    _fit, _I, nt, _d = fringe_detect.compute_channel_fit(wl, y,
-                                                         run_fits=False)
-    read, pv = fringe_apply.detect_nt(wl, y)
-    assert nt is not None
-    assert read == float(nt) * 1e-3               # the same number, bit for bit
-    assert pv < 1e-4
-
-    full_only, _info = fringe_detect.fft_initial_guess(wl, y)
-    assert full_only is not None
-    # the old read, and it is a different peak altogether
-    assert abs(float(full_only) * 1e-3 - read) > 1.0
-
-
-def test_detect_nt_stays_notch_set_independent_and_gated():
-    """It takes no centres, and a channel with no confident fringe reports
-    nothing rather than a guess."""
-    import inspect
-    args = inspect.signature(fringe_apply.detect_nt).parameters
-    assert "notch_centers_nm" not in args
-    assert fringe_apply.detect_nt(*_flat(), **GATE)[0] is None
-
-
-# ===========================================================================
-# 3. EXACT NOTCH CENTRES, the pure half  (his `seen` dict)
-# ===========================================================================
-@gui
-def test_the_recipe_emits_the_measured_centre_not_the_key(_fw_module):
-    """`_recipe_channel` reads the exact value his `seen` map keeps."""
-    fw = _fw_module
-    src = {"default_centers": [], "user_centers": [12.0], "removed": [],
-           "unticked": [], "user_fundamental": None, "widths": {}}
-    entry = fw._recipe_channel(dict(src), None, "Sample")
-    assert entry["notch_centers_nm"] == [12000.0]       # old schema: key*1000
-
-    src["exact"] = {"12.00": 12002.21678738575}
-    entry = fw._recipe_channel(src, None, "Sample")
-    assert entry["notch_centers_nm"] == [12002.21678738575]
-
-
-def test_the_exact_centre_is_what_reproduces_his_mask():
-    """Given his measured centre, our core is bit-identical to the automatic
-    path; given the rounded key it is not."""
-    wl, y = _fringed()
-    _fit, _I, nt, _d = fringe_detect.compute_channel_fit(wl, y,
-                                                         run_fits=False)
-    key = round(float(nt) / 1000.0, 2)
-    assert key * 1000.0 != float(nt)              # the drift the fix removes
-
-    auto = fringe_apply.clean_channel(wl, y, **GATE)
-    exact = fringe_apply.clean_channel(wl, y, notch_centers_nm=[float(nt)],
-                                       notch_halfwidths_um=[3.0], **GATE)
-    quant = fringe_apply.clean_channel(wl, y,
-                                       notch_centers_nm=[key * 1000.0],
-                                       notch_halfwidths_um=[3.0], **GATE)
-    assert np.array_equal(exact["clean"], auto["clean"])
-    assert not np.array_equal(quant["clean"], auto["clean"])
-
-
-# ===========================================================================
-# 4. the settings key the resolution floor travels on
-# ===========================================================================
-def test_the_band_floor_is_a_settings_key_the_no_ui_config_reads():
-    assert fringe_panel.SETTINGS_DEFAULTS["fr_band_floor"] is True
-    assert fringe_panel.global_cfg({}, None, None).band_res_floor is True
-    off = fringe_panel.global_cfg({"fr_band_floor": False}, None, None)
-    assert off.band_res_floor is False
-
-
-def test_the_no_ui_config_states_the_channels_own_cutoff():
-    """Honesty: the cutoff that cleans travels as a keyword, but a config
-    describing the Background used to quote the Sample's number."""
-    s = {"fr_lp_bg_um": 40.0, "fr_lp_s_um": 12.0}
-    bg = fringe_panel.global_cfg(s, None, None, chan="Background")
-    sa = fringe_panel.global_cfg(s, None, None, chan="Sample")
-    assert bg.lp_cutoff_um == pytest.approx(40.0)
-    assert sa.lp_cutoff_um == pytest.approx(12.0)
-    assert fringe_panel.global_cfg(s, None, None).lp_cutoff_um == \
-        pytest.approx(12.0)                        # unnamed keeps the Sample
 
 
 # ===========================================================================
@@ -295,17 +94,6 @@ def _fw_module(a):
     return a._fringe
 
 
-def _quiet(fw):
-    """Drop any armed drag and the debounced redraw a test left behind."""
-    fw._drag = None
-    if fw._after is not None:
-        try:
-            fw.app.root.after_cancel(fw._after)
-        except Exception:
-            pass
-        fw._after = None
-
-
 def _load(a, fw, recs, label=None):
     """Make `recs` the loaded series, without touching the disk."""
     a.results = list(recs)
@@ -325,20 +113,6 @@ def _lp_off(fw):
         fw._suspend = False
 
 
-class _Ev:
-    """A matplotlib-shaped mouse event, only the fields the handlers read."""
-
-    def __init__(self, **kw):
-        self.button = 1
-        self.inaxes = None
-        self.xdata = None
-        self.ydata = None
-        self.x = 0
-        self.y = 0
-        self.guiEvent = None
-        self.__dict__.update(kw)
-
-
 def _arm_lp(fw, chan, x0=None):
     """Arm a low-pass drag the way `_on_press` does."""
     ax = fw._axes[chan]
@@ -347,6 +121,60 @@ def _arm_lp(fw, chan, x0=None):
                        else float(x0)),
                 "ax": ax}
     return ax
+
+
+def _spinboxes_for(root, var):
+    name = str(var)
+    out = []
+    for w in walk(root):
+        try:
+            if w.winfo_class() != "TSpinbox":
+                continue
+            if str(w.cget("textvariable")) == name:
+                out.append(w)
+        except Exception:
+            continue
+    return out
+
+
+def _spinbox_ranges(root):
+    out = []
+    for w in walk(root):
+        try:
+            if w.winfo_class() == "TSpinbox":
+                out.append((float(w.cget("from")), float(w.cget("to"))))
+        except Exception:
+            continue
+    return out
+
+
+def _texts_of(root):
+    out = []
+    for w in walk(root):
+        try:
+            t = w.cget("text")
+        except Exception:
+            continue
+        if isinstance(t, str) and t:
+            out.append(t)
+    return out
+
+
+# ===========================================================================
+# 3. EXACT NOTCH CENTRES, the pure half  (his `seen` dict)
+# ===========================================================================
+@gui
+def test_the_recipe_emits_the_measured_centre_not_the_key(_fw_module):
+    """`_recipe_channel` reads the exact value his `seen` map keeps."""
+    fw = _fw_module
+    src = {"default_centers": [], "user_centers": [12.0], "removed": [],
+           "unticked": [], "user_fundamental": None, "widths": {}}
+    entry = fw._recipe_channel(dict(src), None, "Sample")
+    assert entry["notch_centers_nm"] == [12000.0]       # old schema: key*1000
+
+    src["exact"] = {"12.00": 12002.21678738575}
+    entry = fw._recipe_channel(src, None, "Sample")
+    assert entry["notch_centers_nm"] == [12002.21678738575]
 
 
 # ---- the drag: the panel guard and the clamp ------------------------------
@@ -398,8 +226,8 @@ def test_the_drag_clamps_to_his_range_and_to_the_visible_span(a, fw):
 @gui
 def test_the_release_keeps_the_view(a, fw):
     """His `_redraw_all(preserve_view=True)`.  Zooming in to place the line
-    past a large peak is the very gesture that used to lose its own frame:
-    5-90 um snapped back to 0-140 and y re-autoscaled."""
+    past a large peak is the very gesture that must keep its own frame:
+    5-90 um must not snap back to 0-140, nor y re-autoscale."""
     _load(a, fw, [_rec("20 GPa", 20.0)])
     fw.lp_on_v["Sample"].set(True)
     fw.lp_v["Sample"].set("15")
@@ -485,43 +313,6 @@ def test_a_notch_rows_width_spinbox_carries_his_range(a, fw):
         fw._notch_rows = None
 
 
-def _spinboxes_for(root, var):
-    name = str(var)
-    out = []
-    for w in walk(root):
-        try:
-            if w.winfo_class() != "TSpinbox":
-                continue
-            if str(w.cget("textvariable")) == name:
-                out.append(w)
-        except Exception:
-            continue
-    return out
-
-
-def _spinbox_ranges(root):
-    out = []
-    for w in walk(root):
-        try:
-            if w.winfo_class() == "TSpinbox":
-                out.append((float(w.cget("from")), float(w.cget("to"))))
-        except Exception:
-            continue
-    return out
-
-
-def _texts_of(root):
-    out = []
-    for w in walk(root):
-        try:
-            t = w.cget("text")
-        except Exception:
-            continue
-        if isinstance(t, str) and t:
-            out.append(t)
-    return out
-
-
 # ---- the visuals ----------------------------------------------------------
 @gui
 def test_the_removed_region_is_shaded_from_the_cutoff_to_the_edge(a, fw):
@@ -564,7 +355,7 @@ def test_the_shade_follows_a_live_drag(a, fw):
 
 @gui
 def test_the_percent_removed_number_is_gone(a, fw):
-    """D5.  It was a variance ratio with no counterpart in his window, and it
+    """It was a variance ratio with no counterpart in his window, and it
     printed 0.0% while the cleaned curve was 2.3% of range off raw."""
     _load(a, fw, [_rec("20 GPa", 20.0)])
     fw.lp_on_v["Sample"].set(True)
@@ -706,7 +497,7 @@ def test_the_measured_centre_survives_a_session_round_trip(a, fw):
 
 
 @gui
-def test_a_session_written_before_r17_falls_back_to_the_key(a, fw):
+def test_a_session_without_measured_centres_falls_back_to_the_key(a, fw):
     """Backward compatible: no `exact` block means key * 1000, which is
     exactly what such a payload always meant."""
     r = _rec("20 GPa", 20.0, stem="s_20p0")
@@ -787,7 +578,7 @@ def test_the_fit_window_is_drawn_on_the_measured_panels(a, fw):
 # ---- the df gate is gone --------------------------------------------------
 @gui
 def test_the_workbench_curve_no_longer_waits_for_the_df_switch(a, fw):
-    """D2.  df ships off, and his window always draws the filtered curve."""
+    """df ships off, and his window always draws the filtered curve."""
     _load(a, fw, [_rec("20 GPa", 20.0)])
     fw.lp_on_v["Sample"].set(True)
     keep = a.show_notch.get()

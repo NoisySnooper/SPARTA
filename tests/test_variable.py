@@ -1,10 +1,10 @@
-"""Generic experiment-variable tests (v1.5.0).
+"""Generic experiment-variable tests.
 
 The number parsed out of a file name IS the variable's value (still stored as
 pressure_val / pressure_str); only the LABELING is dynamic. These lock the
 default (Pressure / GPa) against regression, the preset and Custom paths,
-persistence through a save/load preset cycle, that presets written before
-v1.5.0 still load, and that the drawn labels + the export provenance follow
+persistence through a save/load preset cycle, that older presets
+still load, and that the drawn labels + the export provenance follow
 the variable.
 
 Runs against the suite's ONE shared App (tests/conftest.py); the shared reset
@@ -13,7 +13,9 @@ fixture puts the variable back to Pressure (GPa) after every test.
 import pytest
 
 import app
-from conftest import gui, make_result, shared_app
+from conftest import gui, make_result, ROOT, shared_app, walk
+import json
+import tkinter as tk
 
 USES_APP = True
 pytestmark = gui
@@ -103,7 +105,7 @@ def test_variable_round_trips_through_a_preset_cycle(a):
 
 
 def test_legacy_and_starter_presets_load_with_pressure_defaults(a):
-    """A pre-v1.5.0 payload carries no xvar keys at all, and neither do the
+    """An older payload carries no xvar keys at all, and neither do the
     shipped starter presets: both must land on Pressure (GPa)."""
     a._apply_preset_data({"cmap": "magma", "lw": 1.4, "legend_on": True,
                           "cbar_label": "Pressure (GPa)"})
@@ -188,3 +190,85 @@ def test_export_metadata_carries_the_variable(a):
     assert pdf["Keywords"] == "variable_name=Temperature, variable_unit=K"
     assert a._export_metadata("svg")["Creator"].startswith(app.BRAND["name"])
     assert a._export_metadata("tif") is None
+
+
+def test_plot_mode_radiobuttons_use_neutral_series_wording(a):
+    """The mode radiobuttons must read for ANY Series variable -- including
+    the Thickness mode."""
+    seen = {}
+    for w in walk(ROOT):
+        try:
+            if (w.winfo_class() == "TRadiobutton"
+                    and str(w.cget("variable")) == str(a.mode)):
+                seen[str(w.cget("value"))] = str(w.cget("text"))
+        except tk.TclError:
+            continue
+    assert seen == {"overlay": "Overlay all traces",
+                    "inspect": "Inspect one trace",
+                    "thickness": "Thickness (fringe n*t)"}, seen
+
+
+def test_xvar_custom_preset_roundtrip(a):
+    """A starred name+unit pair reaches SETTINGS, the dropdown, and back."""
+    old = a.settings.get("xvar_custom_presets")
+    try:
+        a.settings["xvar_custom_presets"] = []
+        a.xvar_choice.set(app.XVAR_CUSTOM)
+        a.xvar_name.set("Field")
+        a.xvar_unit.set("T")
+        ROOT.update_idletasks()
+        assert a._xvar_star_btn.cget("text") == "\u2606"
+
+        a._toggle_xvar_saved()
+        ROOT.update_idletasks()
+        assert a.settings["xvar_custom_presets"] == [["Field", "T"]]
+        with open(app.SETTINGS_PATH) as f:
+            assert json.load(f)["xvar_custom_presets"] == [["Field", "T"]]
+        vals = list(a._xvar_combo.cget("values"))
+        assert vals.index("Field (T)") > vals.index("Time (min)")
+        assert vals[-1] == app.XVAR_CUSTOM      # the escape hatch stays last
+        assert a._xvar_star_btn.cget("text") == "\u2605"
+
+        # recall: a preset overwrites the pair, the saved entry restores it
+        a.xvar_choice.set("Pressure (GPa)")
+        ROOT.update_idletasks()
+        assert (a.xvar_name.get(), a.xvar_unit.get()) == ("Pressure", "GPa")
+        assert not a._xvar_custom.winfo_manager()
+        a.xvar_choice.set("Field (T)")
+        ROOT.update_idletasks()
+        assert (a.xvar_name.get(), a.xvar_unit.get()) == ("Field", "T")
+        assert a._xvar_custom.winfo_manager()   # editable AND un-starrable
+        assert a._vlabel() == "Field (T)"
+
+        a._toggle_xvar_saved()                  # the lit star removes it
+        ROOT.update_idletasks()
+        assert a.settings["xvar_custom_presets"] == []
+        assert "Field (T)" not in list(a._xvar_combo.cget("values"))
+        assert a.xvar_choice.get() == app.XVAR_CUSTOM
+    finally:
+        if old is None:
+            a.settings.pop("xvar_custom_presets", None)
+        else:
+            a.settings["xvar_custom_presets"] = old
+        a.xvar_choice.set("Pressure (GPa)")
+        ROOT.update_idletasks()
+
+
+# ------------------------------------------------------------------- unit --
+@gui
+def test_unit_is_a_literal_replacement(a):
+    """The unit was passed as re.sub's REPLACEMENT TEMPLATE, so backslash
+    escapes were expanded: '$\\mu$m' and '\\AA' raised re.error once per
+    keystroke and 'a\\b' silently became 'a<backspace>'."""
+    a.xvar_choice.set(app.XVAR_CUSTOM)
+    for unit in ("$\\mu$m", "\\AA", "a\\b", "\\1", "x\\", "\\n", "\\g<0>",
+                 "\\\\", "&", "\\g<name>"):
+        a.xvar_unit.set(unit)
+        assert a._relabel("Y04 Arch29 12.50 GPa") == \
+            "Y04 Arch29 12.50 " + unit
+        assert a._relabel("Y04 Arch29 12.50 GPa [C]") == \
+            "Y04 Arch29 12.50 " + unit + " [C]"
+    a.xvar_unit.set("")                          # unitless: suffix dropped
+    assert a._relabel("Y04 Arch29 12.50 GPa") == "Y04 Arch29 12.50"
+    a.xvar_choice.set("Pressure (GPa)")
+    assert a._relabel("Y04 Arch29 12.50 GPa") == "Y04 Arch29 12.50 GPa"

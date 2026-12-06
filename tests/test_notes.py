@@ -1,4 +1,4 @@
-"""v1.5.1 folder notes in the program (My notes > This folder).
+"""Folder notes in the program (My notes > This folder).
 
 The file logic is notes_store's (tests/test_notes_store.py); these tests
 check the wiring: the scope switch, the template, the run record after a
@@ -178,7 +178,7 @@ def test_failed_write_goes_to_the_status_line(a, tmp_path):
     out = _out(tmp_path)
     _run(a, out)
     _folder_view(a)
-    for n in os.listdir(str(out)):                    # no longer a run folder
+    for n in os.listdir(str(out)):                    # not a run folder any longer
         if n.endswith("_absorbance.csv"):
             os.remove(str(out / n))
     a.ref.insert("1.0", "x")

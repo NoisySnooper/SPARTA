@@ -1,4 +1,4 @@
-"""R21 G2: one quick start text, three places, and the guide-code texts.
+"""One quick start text, three places, and the guide-code texts.
 
 guide_tour.QUICK_START is the single source for the in-app Quick start
 view, docs/QUICKSTART.pdf and the README's Quick start section.
@@ -113,7 +113,7 @@ def test_the_view_texts_keep_the_72_column_contract():
 
 def test_the_word_budget_holds():
     words = lambda t: len(t.split())
-    # R21 baselines: tour 3,841, PANEL_GUIDE 4,288, welcome 78 words
+    # budgets: half the earlier counts (tour 3,841, PANEL_GUIDE 4,288)
     assert sum(words(s.body) for s in guide_tour.TOUR_STEPS) <= 1920
     assert words(guide_tour.PANEL_GUIDE) <= 2144
     assert words(guide_tour.WELCOME_BODY) <= 50
@@ -122,7 +122,7 @@ def test_the_word_budget_holds():
 
 def test_panel_guide_keeps_the_pins_app_tests_read():
     """app.py can point PANEL_GUIDE at this text: these are the strings
-    tests/test_qol.py and tests/test_r17_w2.py pin in app.PANEL_GUIDE."""
+    tests/test_layout.py and tests/test_formulas.py pin in app.PANEL_GUIDE."""
     pg = guide_tour.PANEL_GUIDE
     flat = " ".join(pg.split())
     assert "PLOT > PLOT MODE\n" in pg
@@ -148,7 +148,7 @@ def test_panel_guide_headings_are_gate_shaped():
 
 
 # ---------------------------------------------------------------------------
-# G3b: the guide files name what v1.5.1 added, and the manifest holds
+# the guide files name the newer features, and the manifest holds
 # ---------------------------------------------------------------------------
 GUIDE = os.path.join(ROOT, "docs", "guide_content")
 

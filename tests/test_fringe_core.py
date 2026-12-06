@@ -118,11 +118,11 @@ def test_config_lamp_regime_is_explicit():
         c.for_lamp_regime('whenever')
 
 
-# --- D2: acquisition date -> lamp regime -> fine window --------------------
+# --- acquisition date -> lamp regime -> fine window --------------------
 # Drift #3 in the core drift report: the source picks the fine window from a
 # parsed acquisition date in its batch pipeline and never in its GUI.  These
 # helpers are the pure half of the SPARTA wiring; the panel-side call is
-# Wave C's.
+# tested with the workbench.
 
 @pytest.mark.parametrize('name,want', [
     ('Y03_ch29_Nov2025_ProcessedCSV', (2025, 11)),
@@ -399,7 +399,7 @@ def test_width_sweep_shapes_and_monotone_removal(grid):
     sw = FN.notch_width_sweep(wn_u, sig_u, 24000.0, wl=wl, raw=raw)
     # 'width_fracs' is the upstream sweep's own key for the swept values
     # (absolute um here, factors in cascade mode). It is not the retired
-    # fractional notch convention, which no longer exists anywhere.
+    # fractional notch convention.
     assert sw['residual_power'].shape == sw['width_fracs'].shape
     assert sw['I_clean_wl'].shape == (sw['width_fracs'].size, wl.size)
     assert sw['residual_power'][-1] <= sw['residual_power'][0] * 1.001
@@ -614,7 +614,7 @@ def test_compute_channel_fit_runs_fits():
     rd = fit['models']['constant_n']['full']
     assert rd['nt_um'] == pytest.approx(24.0, rel=0.1)
     # Drift #7 restore: constant_n reports the FITTED n*t, and t = nt/n comes
-    # out unclamped (it no longer passes through dispersion_n's T_BOUNDS clip).
+    # out unclamped (it does not pass through dispersion_n's T_BOUNDS clip).
     assert rd['nt_um'] == pytest.approx(rd['nt_nm'] * 1e-3, rel=1e-12)
     assert rd['n_mean'] * rd['t_um'] == pytest.approx(rd['nt_um'], rel=1e-9)
     assert 'notch_sweep' in fit['fft_info']
@@ -846,7 +846,7 @@ def test_constant_n_result_dict_skips_the_t_bounds_clip():
     assert rd['nt_um'] == pytest.approx(750.0)
     assert rd['n_mean'] == 1.5 and rd['n_const'] == 1.5
     clipped = FF.dispersion_result_dict(params, np.array([700.0]), 'constant_n')
-    assert clipped['t_um'] == pytest.approx(200.0)   # the clip we now bypass
+    assert clipped['t_um'] == pytest.approx(200.0)   # the clip this path bypasses
 
 
 def test_v_clamp_applies_to_band_integral_only():

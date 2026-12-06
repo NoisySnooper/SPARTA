@@ -1,13 +1,12 @@
-"""The C/D name rule and the auto-rescan poll (v1.4.8, merged in R20).
+"""The C/D name rule and the auto-rescan poll.
 
 Two features that must not drift:
 
 * The C/D tag row of EXPORT > DATA FILES puts the branch letter into the
   name of the SAME per-point absorbance CSV a Run writes. The naming rule
   and the byte-for-byte identity with engine's own writer are the contract,
-  and the export sidecar is a frozen provenance schema. Before R20 these
-  were second copies in a cd_tagged subfolder; the rule they carry is the
-  same one.
+  and the export sidecar is a frozen provenance schema. The rule is the
+  same one the plain writer follows.
 * Auto rescan owns exactly ONE root.after timer, cancels cleanly, and its
   two controls persist in SETTINGS (workflow state, not figure state).
 
@@ -256,3 +255,96 @@ def test_inspect_selection_survives_a_variable_change(a):
     assert a._inspect_record() is a.results[2]
     a.xvar_choice.set("Pressure (GPa)")
     assert a._inspect_record() is a.results[2]
+
+
+# ------------------------------------------------------------------- poll --
+@gui
+def test_infinite_interval_never_raises(a):
+    """Tcl's double parser accepts 'inf' / '1e400', so IntVar.get() handed
+    back a float infinity and int(float(...)) raised OverflowError - which
+    was not in the except tuple, so it escaped once per keystroke."""
+    for typed in ("inf", "Inf", "INFINITY", "1e400", "-inf"):
+        a._rescan_spin.delete(0, "end")
+        a._rescan_spin.insert(0, typed)
+        ROOT.update()
+        assert a._auto_rescan_secs() == 30, typed   # the documented fallback
+    a._rescan_spin.delete(0, "end")
+    a._rescan_spin.insert(0, "30")
+    ROOT.update()
+
+
+@gui
+def test_pill_still_arms_the_timer_with_a_junk_interval(a):
+    """_toggle_auto_rescan raised inside _persist_rescan before it ever
+    reached _schedule_auto_rescan, so the pill showed ON with no timer."""
+    a._rescan_spin.delete(0, "end")
+    a._rescan_spin.insert(0, "inf")
+    ROOT.update()
+    a.auto_rescan.set(True)
+    a._toggle_auto_rescan()
+    try:
+        assert a._auto_rescan_job is not None
+        assert a.settings["rescan_interval"] == 30
+    finally:
+        a.auto_rescan.set(False)
+        a._cancel_auto_rescan()
+        a._rescan_spin.delete(0, "end")
+        a._rescan_spin.insert(0, "30")
+        ROOT.update()
+
+
+# ---------------------------------------------------------------- modal ---
+@gui
+def test_tick_skips_while_a_modal_is_open(a, tmp_path, monkeypatch):
+    """Tk after-jobs fire normally during a grab_set(), so a poll that
+    landed while a dialog was open re-ran the pipeline and replaced
+    self.results / trace_vars / dvars underneath it."""
+    import tkinter as tk
+    calls = []
+    monkeypatch.setattr(a, "_rescan", lambda auto=False: calls.append(auto))
+    a.auto_rescan.set(True)
+    a.in_var.set(str(tmp_path))
+    a._last_scan = (str(tmp_path), set())
+    modal = tk.Toplevel(ROOT)
+    modal.geometry("100x100+3200+100")
+    ROOT.update()
+    modal.grab_set()
+    try:
+        assert ROOT.grab_current() is not None
+        a._auto_rescan_tick()
+        a._cancel_auto_rescan()
+        assert calls == []                      # not under the modal
+    finally:
+        modal.grab_release()
+        modal.destroy()
+        ROOT.update()
+    a._auto_rescan_tick()                       # ... and it resumes after
+    a._cancel_auto_rescan()
+    assert calls == [True]
+
+
+@gui
+def test_tick_does_not_orphan_its_own_timer(a, tmp_path, monkeypatch):
+    """The tick DROPPED its handle instead of cancelling it, so any entry
+    that was not the timer firing left a queued job behind and the
+    finally: armed a second one - 20 stray ticks took the after-queue from
+    1 job to 21, of which 20 survived _cancel_auto_rescan()."""
+    def jobs():
+        return set(ROOT.tk.call("after", "info"))
+
+    monkeypatch.setattr(a, "_rescan", lambda auto=False: None)
+    a.in_var.set(str(tmp_path))
+    a._last_scan = (str(tmp_path), set())
+    a.auto_rescan.set(True)
+    a._schedule_auto_rescan()
+    base = jobs()
+    assert a._auto_rescan_job in base
+    for _ in range(20):
+        a._auto_rescan_tick()
+    assert len(jobs()) == len(base)             # exactly one job, still
+    job = a._auto_rescan_job
+    a._cancel_auto_rescan()
+    a.auto_rescan.set(False)
+    left = jobs()
+    assert job not in left
+    assert len(left) == len(base) - 1           # nothing survived the cancel

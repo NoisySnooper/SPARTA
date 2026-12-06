@@ -1,4 +1,4 @@
-"""The fringe workbench's own contracts (Phases B and C).
+"""The fringe workbench's own contracts.
 
 A new feature area: `test_fringe_core.py` and `test_fringe_parity.py` cover
 the vendored numerics, this file covers what the WORKBENCH does with them.
@@ -7,11 +7,11 @@ every test seeds the panel's state directly and asserts the rule:
 
   - the batch-format notch override rows, fundamental first;
   - the seeded role glyphs: parked on the predicted paths, ordered, and
-    never over a placement the user or a session already made.  R17 gave
-    `_seed_roles` a second path -- a point with no inputs of its own aligns
-    to the tallest peak of each panel instead (D3, `allow_align`) -- so the
+    never over a placement the user or a session already made.  `_seed_roles`
+    has a second path -- a point with no inputs of its own aligns
+    to the tallest peak of each panel instead (`allow_align`) -- so the
     calls here pass `allow_align=False` and stay about the model path.  The
-    cold start is pinned in `test_r17_w3.py`;
+    cold start is pinned in `test_fringe_stack.py`;
   - the FFT right-click menu offers each panel exactly its own roles;
   - `_resolve_point` is LOSSLESS at the recorded indices, which is the
     whole claim behind the Results view's "exact re-solve";
@@ -44,9 +44,20 @@ def fw(a):
     w = a._fringe
     keep = (dict(w._chan), dict(w._trace), list(w._series), w._label,
             list(a.results))
+    # the point inputs too: another module's loaded traces leave their stems
+    # there, and a series saved here would carry them
+    inputs = [d for d in (getattr(w, n, None) for n in (
+        "_inputs", "_live_inputs", "_inputs_extra", "_disk"))
+        if isinstance(d, dict)]
+    keep_inputs = [dict(d) for d in inputs]
+    keep_local = getattr(w, "_local", None)
     w._chan.clear()
     w._trace.clear()
     w._series = []
+    w._label = None
+    w._local = None
+    for d in inputs:
+        d.clear()
     yield w
     w._chan.clear()
     w._chan.update(keep[0])
@@ -55,6 +66,10 @@ def fw(a):
     w._series = keep[2]
     w._label = keep[3]
     a.results = keep[4]
+    w._local = keep_local
+    for d, src in zip(inputs, keep_inputs):
+        d.clear()
+        d.update(src)
 
 
 # ---------------------------------------------------------------------------
@@ -63,10 +78,10 @@ def fw(a):
 def test_notch_override_rows_are_batch_shaped_and_ascending(a, fw):
     """His file order, not ours.
 
-    R18-F/G13: his _export_notches writes `for c in
+    His _export_notches writes `for c in
     sorted(_active_centers(ch))` (defringe_dac 15005), so each
     channel's rows go out ASCENDING in n*t and the is_fundamental
-    flag rides on whichever row is the fundamental.  SPARTA used to
+    flag rides on whichever row is the fundamental.  SPARTA must not
     hoist the fundamental to the top, which put a file his batch
     reader diffs in a different order for the same notches.
     """
@@ -136,7 +151,7 @@ def test_role_glyphs_seed_onto_the_predicted_paths_and_defer_to_the_user(
     a.results = [make_result("R1", 1.0), make_result("R2", 2.0)]
     fw._label = "R1"
     fw._seed_said.clear()
-    # R7 ships his defaults d1 = d2 = 0, where A and C coincide by
+    # SPARTA ships his defaults d1 = d2 = 0, where A and C coincide by
     # construction (both Sample glyphs start on one peak, his behaviour).
     # This test is about the DISTINCT-pair seed, so give the stack a
     # medium thickness the way any solved cell would have one.
@@ -151,9 +166,9 @@ def test_role_glyphs_seed_onto_the_predicted_paths_and_defer_to_the_user(
     # fallback would pick the wrong pair
     A, C, iii = pred["sample"], pred["sampledia"], pred["mediumdia"]
     _fake_peaks(fw, monkeypatch, [C * 0.9, A * 0.9], [iii * 0.95])
-    # allow_align=False: this trace has no committed inputs, so the R17 cold
+    # allow_align=False: this trace has no committed inputs, so the cold
     # start would put both Sample glyphs on ONE peak before the prediction
-    # was ever consulted.  That path is test_r17_w3.py's.
+    # was ever consulted.  That path is test_fringe_stack.py's.
     fw._seed_roles(p, 1e4, allow_align=False)
     roles = fw._tr()["roles"]
     assert roles["sample"]["nt_um"] == pytest.approx(A * 0.9)
@@ -371,39 +386,3 @@ def test_load_series_refuses_a_file_it_cannot_read(a, fw, tmp_path):
         assert len(fw._series) == 1
     finally:
         a.in_var.set(was_in)
-
-
-# ---------------------------------------------------------------------------
-# the side guide
-# ---------------------------------------------------------------------------
-def test_guide_text_tags_the_shipped_markdown_the_way_the_pane_renders_it():
-    """Pure: no App.  The pane and the Guide / notes dropdown read the SAME
-    file, so this also proves they cannot drift apart."""
-    lines = fringe_panel.guide_text()
-    assert len(lines) > 20
-    tags = {t for t, _s in lines}
-    # h = section head, s = sub-head, b/i = paragraph, m = verbatim, gap
-    assert tags <= {"h", "s", "b", "i", "m", "gap"}, tags
-    assert {"h", "s", "m"} <= tags, tags
-
-    heads = [s for t, s in lines if t == "h"]
-    assert heads[0] == "FRINGE WORKBENCH"
-    for h in heads:
-        assert h == h.upper() and h.strip() == h, h
-    # the workbench's own sections (R7: Matthew's grouping), spelled as the
-    # _group titles the honesty gate checks -- the guide is an index, so a
-    # paraphrase is a bug
-    for sec in ("STACK", "SESSION", "PRESSURE POINT", "FFT REMOVAL",
-                "REFRACTIVE INDEX FROM INTENSITY", "PANELS"):
-        assert "FRINGE > " + sec in heads, sec
-    assert all(s.strip() for _t, s in lines if _t != "gap")
-
-    mono = [s for t, s in lines if t == "m"]
-    assert mono and all(s.startswith("      ") for s in mono), \
-        "a verbatim line keeps the file's own indent"
-
-    para = [s for t, s in lines if t in ("b", "i")]
-    assert sum(len(s) for s in para) > 2000, \
-        "the pane carries the whole view, not a stub"
-    # paragraphs are re-flowed, so the file's 72-column hard breaks are gone
-    assert max(len(s) for s in para) > 120

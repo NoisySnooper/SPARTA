@@ -1,4 +1,4 @@
-"""v1.5.1 F1: the plot features of DATA > COMPARE & QUALITY and Heat map.
+"""The plot features of DATA > COMPARE & QUALITY and Heat map.
 
   * defaults: no extra artist, the trace lines carry the plain channel, and
     a CSV is the bytes engine writes;

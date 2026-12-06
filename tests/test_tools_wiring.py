@@ -1,4 +1,4 @@
-"""v1.5.1 tool windows and the small Compare & quality follow-ups.
+"""Tool windows and the small Compare & quality follow-ups.
 
   * Tools menu (top bar) and Ctrl+B / Ctrl+P open Band fit and the
     Pressure calculator, once each; Band fit with nothing loaded says so
@@ -144,24 +144,10 @@ def test_pressure_apply_writes_notes_and_clipboard(a, tmp_path, notes_off):
     assert [r["pressure_val"] for r in a.results] == p_before
 
 
-def test_pressure_line_without_temperature():
-    s = app.App._pressure_note_line(5.0, 0.1, {"lambda_nm": 696.0,
-                                               "scale_label": "X",
-                                               "temperature_K": None})
-    assert s == "Ruby pressure: R1 696.000 nm, X, P = 5.00 +/- 0.10 GPa"
-
-
 def test_pressure_apply_with_no_folder(a, notes_off):
     a._set_notes_dir(None)
     a._pressure_applied(1.0, 0.1, {})
     assert a.root.clipboard_get() == "1.00 +/- 0.10 GPa"
-
-
-# ---------------------------------------------------------- follow-ups a-f
-def test_export_note_names_the_columns_card():
-    assert app.EXPORT_SYNC_NOTE.startswith("The Columns ticks")
-    assert "Analysis columns are for this export only" in \
-        app.EXPORT_SYNC_NOTE
 
 
 def test_spread_label_and_reasons(a):
@@ -268,7 +254,7 @@ def test_top_bar_widgets_never_touch(a, size, order):
 
     size_then_build: the bar is laid out while the window is still
     unmapped, as when a window is sized before the App is built. That is
-    the case where NUKE used to keep its centred place() over the cluster:
+    the case where NUKE must not keep its centred place() over the cluster:
     every <Configure> came while unmapped, and none came after mapping."""
     if order == "size_then_build":
         ROOT.withdraw()

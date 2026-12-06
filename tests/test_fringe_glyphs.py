@@ -1,31 +1,11 @@
-"""R15-A: the role glyphs -- refine math, drag semantics, draw state.
-
-Matthew's report was that the rectangle and diamond fits "don't find the peaks
-I drag them to".  Two defects sat behind it, and this file pins both halves of
-the fix (his defringe_dac.py 12269-12507 and 14018-14125):
-
-  * the REFINE: the window is anchored on the nearest DETECTED peak, spans
-    +-3 um of absolute n*t, holds its baseline fixed at the whole curve's 5th
-    percentile, and falls back to that nearest peak when the fit is rejected;
-    the Shared mode deblends an apex plus a shoulder with ONE shared sigma;
-    every landed fit is stored for the overlay;
-  * the DROP: a released drag is a manual placement that immediately solves
-    and writes n sample / t / d2 back, so the model stems move onto the glyph;
-
-plus the glyph state the reader sees: two fills, a dashed guide under a manual
-glyph, the stagger that makes a coincident Sample pair separable, and status
-lines that tell a refine from a fallback.
-
-The refine tests build tiny synthetic V curves rather than running detection --
-an FFT per channel per trace is what tests/test_fringe_ui.py avoids too.
-Runs against the suite's ONE shared App (tests/conftest.py).
-"""
-import numpy as np
-import pytest
+"""Fringe workbench glyphs: refine, snap, drag and draw."""
 
 import fringe_optics
 import fringe_panel
+import numpy as np
+import pytest
 from conftest import gui, make_result, shared_app
+from helpers import _Ev
 
 USES_APP = True
 pytestmark = gui
@@ -127,20 +107,6 @@ def _load(a, fw, monkeypatch, sample=None, background=None):
     return fw._tr()
 
 
-class _Ev:
-    """A matplotlib-shaped mouse event, only the fields the handlers read."""
-
-    def __init__(self, **kw):
-        self.button = 1
-        self.inaxes = None
-        self.xdata = None
-        self.ydata = None
-        self.x = 0
-        self.y = 0
-        self.guiEvent = None
-        self.__dict__.update(kw)
-
-
 # ---------------------------------------------------------------------------
 # the single-peak refine
 # ---------------------------------------------------------------------------
@@ -184,9 +150,8 @@ def test_the_refine_baseline_is_the_whole_curves_fifth_percentile(
 
 def test_a_rejected_refine_returns_the_nearest_detected_peak(
         a, fw, monkeypatch):
-    """The old code kept the glyph where it was and said every glyph kept
-    its position.  A rejected fit now hands back something measured, and
-    says which outcome it was."""
+    """A rejected fit hands back something measured (the nearest detected
+    peak), and says which outcome it was."""
     # a curve too short to fit: three samples are the minimum, this has two
     tr = _load(a, fw, monkeypatch,
                sample=(np.array([12.0, 13.0]), np.array([0.2, 0.9]), [1]))
@@ -536,27 +501,3 @@ def test_the_fitted_gaussian_is_drawn_for_auto_roles_only(
     tr["gauss"]["sample"] = None
     fw._request_redraw(now=True)
     assert _dotted_count() < with_overlay
-
-
-# ---------------------------------------------------------------------------
-# the status lines
-# ---------------------------------------------------------------------------
-def test_the_status_line_tells_the_outcomes_apart():
-    """refined-to vs already-on-peak vs kept-after-a-failed-fit vs the
-    physical-order snap -- one phrase each, and none of them is the old
-    catch-all "every glyph kept its position"."""
-    out = {"sample": (20.41, "fit"), "sampledia": (30.60, "fit"),
-           "mediumdia": (40.60, "peak")}
-    before = {"sample": 18.0, "sampledia": 30.60, "mediumdia": 40.60}
-    line = fringe_panel.FringeWorkbench._fit_report(out, before)
-    assert "Sample refined to 20.41 um" in line
-    assert "Sample diamonds already on the peak at 30.60 um" in line
-    assert "Medium diamond kept at the nearest peak 40.60 um (fit failed)" \
-        in line
-
-    snap = fringe_panel.FringeWorkbench._fit_report(
-        {"sample": (25.0, "order")}, {"sample": 40.6})
-    assert "onto the sample diamond at 25.00 um" in snap
-
-    assert fringe_panel.FringeWorkbench._fit_report({}, {}) == \
-        "every glyph held its position"

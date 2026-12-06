@@ -1,32 +1,11 @@
-"""R20 wave L-r: the guide classifier and the guide rendering.
+"""The guide renderer's line grammar: prose, mono, items, labels, indents."""
 
-Two symptoms, one file.
-
-The classifier froze every line at six spaces or deeper in the monospace
-face.  Six spaces is the format contract's "horizontal alignment is
-meaningful" mark, but a wrapped continuation line under a deep list item
-lands there too, so whole sentences came out in Consolas.  R20 splits the
-two apart: a deep line is verbatim when it is a column-aligned row, or
-when it carries a verbatim shape (one of ``= -> / \\ < > { } [ ]``, or a
-token with two or more digits) AND does not read as a sentence.  The
-sentence test is three consecutive all-lowercase words of three or more
-letters, and it lives in ONE place -- ``guide_tour.reads_as_prose`` --
-which app.py's fallback classifier borrows rather than copies.
-
-The renderer then gave every indented paragraph the same 10 px margin, so
-a wrapped list item lost its hanging indent, and paragraph gaps came out
-as a blank body-height line plus the tag's own spacing.  R20 hangs the
-indent off the paragraph's own depth and renders a gap at half the body
-size.
-
-The module is pure: no App, no Tk root (see tests/TESTING_POLICY.md).
-"""
+import app
+import guide_tour
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import guide_tour                                            # noqa: E402
 
 
 def _tags(text):
@@ -35,6 +14,20 @@ def _tags(text):
 
 def _mono(text):
     return [s for t, s in guide_tour.guide_segments(text) if t == "m"]
+
+
+class _Recorder(object):
+    def __init__(self):
+        self.rows = []
+
+    def insert(self, _where, text, tags):
+        self.rows.append((tags[0] if tags else None, text))
+
+
+def _fill(rows):
+    r = _Recorder()
+    app.App._guide_fill(None, r, rows)
+    return r.rows
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +55,7 @@ def test_verbatim_shape_reads_the_line_not_its_depth():
 
 
 # ---------------------------------------------------------------------------
-# R20 3a: what a six-space line means now
+# what a six-space line means
 # ---------------------------------------------------------------------------
 def test_a_nested_continuation_line_at_six_spaces_is_prose():
     segs = guide_tour.guide_segments(
@@ -100,12 +93,11 @@ def test_an_incidental_double_space_at_six_spaces_stays_prose():
 
 
 # ---------------------------------------------------------------------------
-# R20 wave G: where one paragraph ends and the next begins
+# where one paragraph ends and the next begins
 #
 # A block that nests -- a sub-heading at two, its items at four, their
-# wrapped continuations at six -- used to come out as ONE paragraph,
-# because every line under the block's shallowest prose line counted as a
-# continuation.  An item now returns to ITS OWN indent, and only an indent
+# wrapped continuations at six -- must not come out as ONE paragraph.
+# An item returns to ITS OWN indent, and only an indent
 # with something deeper under it carries items at all, so a paragraph that
 # wraps at its own indent is still one paragraph.
 # ---------------------------------------------------------------------------
@@ -120,7 +112,7 @@ def test_a_nested_item_list_breaks_into_one_paragraph_per_item():
         "      measured traces. Straight takes the shortest line.\n"
         "    Mark measured traces: draws every measured trace on the\n"
         "      sheet, each at its own series value.\n")
-    # R21: the "3D shape" label stands alone instead of welding into the
+    # the "3D shape" label stands alone instead of welding into the
     # first paragraph under it
     assert segs == [
         ("i", "  3D shape"),
@@ -215,7 +207,7 @@ def test_a_control_name_lead_is_a_name_not_a_wrapped_sentence():
 
 
 # ---------------------------------------------------------------------------
-# R21: a Title Case sub-heading no longer welds into its paragraph
+# a Title Case sub-heading does not weld into its paragraph
 # ---------------------------------------------------------------------------
 def test_a_label_over_a_deeper_paragraph_stands_alone():
     segs = guide_tour.guide_segments(
@@ -262,31 +254,6 @@ def test_headings_and_shortcut_tables_are_untouched():
     assert tags.count("m") == 2, guide_tour.guide_segments(text)
 
 
-# ---------------------------------------------------------------------------
-# R20 3b: what the renderer does with those segments
-#
-# _guide_fill needs a Text only to insert into, so a recorder stands in for
-# one and the module stays pure. The tags themselves (the margins, the mono
-# spacing, the half-height gap font) need a live widget and belong to the
-# GUI pass.
-# ---------------------------------------------------------------------------
-import app                                                    # noqa: E402
-
-
-class _Recorder(object):
-    def __init__(self):
-        self.rows = []
-
-    def insert(self, _where, text, tags):
-        self.rows.append((tags[0] if tags else None, text))
-
-
-def _fill(rows):
-    r = _Recorder()
-    app.App._guide_fill(None, r, rows)
-    return r.rows
-
-
 def test_an_indented_paragraph_hangs_off_its_own_depth():
     rows = _fill([("i", "  a two-space item"),
                   ("i", "      a six-space item"),
@@ -314,7 +281,7 @@ def test_a_gap_carries_its_own_tag_and_mono_keeps_its_spaces():
 
 def test_the_guide_tag_set_lives_in_one_place():
     # every guide surface goes through _guide_tags: the fringe workbench's
-    # pop-out guide pane used to configure a private copy of h/s/b/i/m
+    # pop-out guide pane must not configure a private copy of h/s/b/i/m
     import inspect
     import fringe_panel
     src = inspect.getsource(fringe_panel)

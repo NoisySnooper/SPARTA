@@ -1,63 +1,29 @@
-"""R17-W3: the workbench's cold start, its index boxes, and the surfaces
-his window has that ours did not.
+"""The Stack card: cold-start align, index spinboxes, Layer 2, anvil model, list and model windows."""
 
-The parity audit found five things wrong with the first frame a reader sees:
-
-  * COLD START.  His `_align_glyphs_to_tallest_and_lock` (defringe_dac
-    12620-12660, called from `_load_into_state_body` when a load has no seed)
-    puts both Sample role glyphs on the Sample panel's tallest FFT peak and
-    the medium etalon on the Background's, solves from those three paths, and
-    writes n sample / t / d2 back before anything is drawn.  Ours parked the
-    glyphs on the shipped stack's guess and left the solved column empty, so
-    on Y03_ch29 at 3.71 GPa his window opened on 63.33 / 54.89 um and n_s
-    1.385, t_s 45.744 where ours opened on 26.40 / 33.61 and dashes;
-  * n DIAMOND.  His is a Spinbox that every load rewrites from that
-    spectrum's own pressure (2.4030 at 3.71 GPa); ours was a static label
-    stuck on the ambient 2.4168, which moves every solved n_s and t_s;
-  * THE INDEX ROWS.  His n medium, n sample and n layer2 are spinboxes, so
-    "fine steps" reaches them; ours were entries, and the n layer2 row was
-    missing outright;
-  * TWO MISSING SURFACES.  View > Refractive index models (his
-    `_show_model_info`, 15104) and Export results CSV in the Results window
-    (his `_export_results`, 11110, eighteen columns);
-  * THE POP-OUT.  Its cutoff spinbox reached 400 where his stops at 200, its
-    repaint reset a SHORTER artist registry than the workbench now fills, and
-    its list windows were destroyed on close rather than withdrawn.
-
-The dict- and function-level checks need no Tk.  The panel half runs against
-the suite's ONE shared App (tests/conftest.py).
-"""
 import csv
-import os
-
-import numpy as np
-import pytest
-
 import fringe_optics
 import fringe_panel
-import fringe_popout
+import numpy as np
+import os
+import pytest
 from conftest import gui, make_result, realized, shared_app, walk
+from helpers import _one_fringe, _quiet
 
 USES_APP = True
+pytestmark = gui
 
-# His numbers on Y03_ch29 at 3.71 GPa, read off his own window by the R17-C
-# parity pass: the two peaks the glyphs land on and the solve they give.
+# His numbers on Y03_ch29 at 3.71 GPa, read off his own window: the two peaks the glyphs land on and the solve they give.
 HIS_SAMPLE_UM = 63.33
+
 HIS_MEDIUM_UM = 54.89
+
 HIS_N_S = 1.385
+
 HIS_T_S = 45.744
+
 HIS_N_DIAMOND = 2.4030
+
 HIS_P_GPA = 3.71
-
-
-# ---------------------------------------------------------------------------
-# synthetic spectra: one dominant fringe per channel, at a known n*t
-# ---------------------------------------------------------------------------
-def _one_fringe(nt_um, amp=0.08, n=2400, lo=560.0, hi=860.0):
-    """Counts carrying a single strong fringe of optical path `nt_um`."""
-    wl = np.linspace(lo, hi, n)
-    base = 1000.0 * (1.0 + 0.30 * (wl - lo) / (hi - lo))
-    return wl, base * (1.0 + amp * np.cos(4.0 * np.pi * nt_um * 1000.0 / wl))
 
 
 def _no_fringe(n=2400, lo=560.0, hi=860.0, seed=7):
@@ -153,17 +119,6 @@ def fw(a):
     a.notch_cache.clear()
 
 
-def _quiet(fw):
-    """Drop any armed drag and the debounced redraw a test left behind."""
-    fw._drag = None
-    if fw._after is not None:
-        try:
-            fw.app.root.after_cancel(fw._after)
-        except Exception:
-            pass
-        fw._after = None
-
-
 def _load(a, fw, recs, label=None):
     """Make `recs` the loaded series, without touching the disk."""
     a.results = list(recs)
@@ -212,35 +167,19 @@ def _spins_named(root, var):
 
 
 # ===========================================================================
-# 1. the shipped anvil model  (D3)
+# 5. the no-fringe overlays are the Sample panel's  (his _draw_row0)
 # ===========================================================================
-def test_the_shipped_anvil_model_reproduces_his_n_diamond():
-    """His load recomputes n (anvils) from the single-oscillator model with
-    the Eremets pressure shift.  In SPARTA that model is keyed 'eremets';
-    'oscillator' is the same oscillator held at ambient, and it cannot
-    reproduce his number at pressure."""
-    assert fringe_panel.SETTINGS_DEFAULTS["fr_diamond_model"] == "eremets"
-    at_p = float(fringe_optics.n_diamond(700.0, model="eremets",
-                                         pressure_gpa=HIS_P_GPA))
-    assert at_p == pytest.approx(HIS_N_DIAMOND, abs=5e-5)
-    ambient = float(fringe_optics.n_diamond(700.0, model="oscillator",
-                                            pressure_gpa=HIS_P_GPA))
-    assert ambient != pytest.approx(HIS_N_DIAMOND, abs=5e-4)
+def _labels_on(ax):
+    return set(str(ln.get_label()) for ln in ax.get_lines()) | set(
+        str(c.get_label()) for c in ax.collections)
 
-
-def test_a_settings_file_that_carries_the_model_keeps_it():
-    """The defaults are DEFAULTS: app.py folds them in with setdefault, so a
-    reader who picked Constant keeps Constant across the upgrade."""
-    settings = {"fr_diamond_model": "constant"}
-    for k, v in fringe_panel.SETTINGS_DEFAULTS.items():
-        settings.setdefault(k, v)
-    assert settings["fr_diamond_model"] == "constant"
-    assert settings["fr_n_layer2"] == 1.0
-
-
-def test_the_layer2_index_has_a_shipped_default():
-    assert fringe_panel.SETTINGS_DEFAULTS["fr_n_layer2"] == 1.0
-    assert fringe_panel.IDX_STEP == 0.1
+# ===========================================================================
+# 9. Export results CSV  (his _export_results, 11110)
+# ===========================================================================
+HIS_RESULT_COLS = ["series", "pressure_gpa", "label", "stem", "sample_um",
+                   "sampledia_um", "mediumdia_um", "n_layer2", "n_medium",
+                   "n_s", "t_s_um", "t_layer2_um", "L_um", "nl2tl2_um",
+                   "layer2_model", "medium_model", "layer2", "series_id"]
 
 
 # ===========================================================================
@@ -253,8 +192,8 @@ def test_a_cold_load_puts_the_glyphs_on_the_tallest_peak_of_each_panel(
     medium etalon on the Background's, and the two Sample roles coincident
     until one is dragged off the other.
 
-    R18-F/G6 moved where "the tallest peak" is READ: the align branch
-    of _seed_roles now runs _autosnap_roles, so a cold load leaves the
+    Where "the tallest peak" is READ: the align branch
+    of _seed_roles runs _autosnap_roles, so a cold load leaves the
     glyphs on the GAUSSIAN-REFINED centre of that peak (his cadence,
     his 63.333 / 54.893) rather than on the FFT bin the peak fell in.
     That is a tighter place, not a looser one: the refined centre sits
@@ -553,7 +492,7 @@ def test_ambient_n_puts_the_anvil_back_on_the_constant(a, fw):
 
 @gui
 def test_a_typed_anvil_index_is_what_the_stack_model_uses(a, fw):
-    """The cell is a BOX now, his way: what stands in it is what the stems
+    """The cell is a BOX, his way: what stands in it is what the stems
     are built from, until the next load or model pick rewrites it."""
     _load(a, fw, [_two_peak_rec()])
     _plain_stack(fw)
@@ -595,14 +534,6 @@ def test_calc_n_writes_both_model_owned_boxes(a, fw):
     _quiet(fw)
 
 
-# ===========================================================================
-# 5. the no-fringe overlays are the Sample panel's  (his _draw_row0)
-# ===========================================================================
-def _labels_on(ax):
-    return set(str(ln.get_label()) for ln in ax.get_lines()) | set(
-        str(c.get_label()) for c in ax.collections)
-
-
 @gui
 def test_the_noise_floor_and_the_dark_difference_are_the_samples(a, fw):
     """His 7554 and 7560 gate both on label == 'Sample'.  The Background
@@ -623,7 +554,7 @@ def test_the_noise_floor_and_the_dark_difference_are_the_samples(a, fw):
 
 
 # ===========================================================================
-# 6. the notch list's default half-width  (D4)
+# 6. the notch list's default half-width
 # ===========================================================================
 @gui
 def test_the_default_half_width_box_carries_his_range(a, fw):
@@ -695,21 +626,6 @@ def test_escape_and_the_x_button_do_the_same_thing(a, fw):
         fw._yaxis_win = None
 
 
-# ===========================================================================
-# 8. View > Refractive index models  (his _show_model_info)
-# ===========================================================================
-def test_the_model_tabs_name_materials_the_docs_carry():
-    """The window is built from fringe_materials.MODEL_DOCS, so a tab can
-    never describe a model the code does not have."""
-    import fringe_materials
-    keys = [k for k, _label in fringe_panel.MODEL_DOC_TABS]
-    assert keys == ["diamond", "Ar", "ArChen", "ArChenD"]
-    for key in keys:
-        assert key in fringe_materials.MODEL_DOCS
-        body = fringe_materials.format_model_doc(key, full=True)
-        assert body and "References" in body
-
-
 @gui
 def test_the_models_window_builds_one_tab_per_material(a, fw):
     win = fw._open_models()
@@ -728,15 +644,6 @@ def test_the_models_window_builds_one_tab_per_material(a, fw):
         win.destroy()
         fw._models_win = None
         fw._models_tabs = {}
-
-
-# ===========================================================================
-# 9. Export results CSV  (his _export_results, 11110)
-# ===========================================================================
-HIS_RESULT_COLS = ["series", "pressure_gpa", "label", "stem", "sample_um",
-                   "sampledia_um", "mediumdia_um", "n_layer2", "n_medium",
-                   "n_s", "t_s_um", "t_layer2_um", "L_um", "nl2tl2_um",
-                   "layer2_model", "medium_model", "layer2", "series_id"]
 
 
 @gui
@@ -796,50 +703,3 @@ def test_an_empty_series_says_so_instead_of_writing_a_file(a, fw, tmp_path):
         del fw._series_folder
     assert os.listdir(str(tmp_path)) == []
     _quiet(fw)
-
-
-# ===========================================================================
-# 10. the pop-out
-# ===========================================================================
-def test_the_artist_registry_has_one_definition():
-    """Every repaint resets the SAME set of keys.  The pop-out used to reset
-    three of them, so a gesture on that path reached for a key that was not
-    there (`guides`, in `_draw_roles`)."""
-    blank = fringe_panel.FringeWorkbench._blank_artists()
-    assert set(blank) == {"roles", "lp", "lpshade", "lptext", "hover",
-                          "guides", "removed"}
-    assert all(v == {} for v in blank.values())
-    names = fringe_popout.MatthewWindow._paint.__code__.co_names
-    assert "_blank_artists" in names
-    assert "_seed_roles" in names and "_stack_params" in names
-
-
-def test_the_popout_cutoff_box_takes_his_range_from_one_place():
-    """Fix 13: the spinbox and the drag clamp share LP_MIN_UM / LP_MAX_UM,
-    so a dragged edge can never leave a value the box cannot hold."""
-    assert (fringe_panel.LP_MIN_UM, fringe_panel.LP_MAX_UM) == (1.0, 200.0)
-    names = fringe_popout.MatthewWindow._card_removal.__code__.co_names
-    assert "LP_MIN_UM" in names and "LP_MAX_UM" in names
-    consts = fringe_popout.MatthewWindow._card_removal.__code__.co_consts
-    assert 400.0 not in [c for c in consts if isinstance(c, float)]
-
-
-def test_the_popout_index_rows_are_the_same_boxes_as_the_tab():
-    """One set of variables, two windows: the pop-out builds spinboxes over
-    wb.nd_v / wb.nl2_v / wb.ns_v and registers its Layer 2 row with the
-    workbench's own gate."""
-    names = fringe_popout.MatthewWindow._card_indices.__code__.co_names
-    for want in ("nd_v", "nl2_v", "ns_v", "medium_n_v", "IDX_STEP",
-                 "_l2_row"):
-        assert want in names, want
-    assert "nl2" in fringe_popout.TIPS
-
-
-def test_the_popout_seals_its_layer2_row():
-    names = fringe_popout.MatthewWindow._build_body.__code__.co_names
-    assert "_seal_l2_rows" in names
-
-
-def test_the_popout_view_menu_offers_the_model_window():
-    names = fringe_popout.MatthewWindow._build_menubar.__code__.co_names
-    assert "_open_models" in names

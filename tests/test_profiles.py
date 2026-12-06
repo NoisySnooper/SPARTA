@@ -1,9 +1,9 @@
-"""Naming-profile engine tests (v1.5 flexible ingestion).
+"""Naming-profile engine tests (flexible ingestion).
 
 Pure engine tests, no GUI. Lock the guarantees that (1) the builtin
 grammar is byte-identical through the profile path, (2) custom profiles
 parse reordered/re-separated names, (3) per-file overrides can fix or
-resurrect anything, and (4) the segment-numbering controls added in v1.4.7
+resurrect anything, and (4) the segment-numbering controls
 parse and validate.
 
 Grouped one test per RULE rather than one per name: every case the suite

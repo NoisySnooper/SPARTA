@@ -1,6 +1,6 @@
 """guide_tour.py: the welcome card, the guided tour, and the honesty gate.
 
-A new feature area in v1.4.9 (Phase D2).  What is locked here is the DATA
+What is locked here is the DATA
 the tour and the guide are built from, because that is what silently rots
 when a control is renamed:
 
@@ -136,8 +136,7 @@ def test_the_gate_really_fails_when_a_live_section_is_renamed(a):
     Rename the Fringe tab's "FFT removal" section the way a careless edit
     would and the gated view that documents it must be REPORTED --
     otherwise the gate is decorative and every guide heading could be
-    stale.  (This was the "Notches" card before the R7 workbench rebuild
-    regrouped the sidebar; the point of the test is unchanged.)
+    stale.
     """
     live = "FFT removal"
     rec = next(r for r in a._collapsibles if r["key"] == live)
@@ -155,23 +154,11 @@ def test_the_gate_really_fails_when_a_live_section_is_renamed(a):
     assert guide_tour.bad_headings(a, app.PANEL_GUIDE) == []
 
 
-def test_every_gated_guide_view_is_live_and_readable():
-    """A view the dropdown offers must have real text behind it, and a
-    gated one must name sections -- the two halves of 'the guide is the
-    index you can look a control up in'."""
-    import os
-
-    man = guide_tour.load_manifest()
-    assert man is not None, "docs/guide_content/manifest.json must ship"
-    views = guide_tour.guide_views(app.REF_VIEWS)
-    assert len(views) >= 10
-    for name, text in views.items():
-        assert text and text.strip(), name
-    for e in man.get("views", []):
-        assert e.get("gate") in ("exempt", "section_headings"), e
-        if not e.get("file"):
-            continue
-        if guide_tour._view_is_live(e):
-            text = guide_tour._read_text(
-                os.path.join(guide_tour.GUIDE_DIR, e["file"]))
-            assert text and len(text) > 200, e["file"]
+def test_tour_card_remeasures_on_every_show(a):
+    """_show must re-derive the width, the card inset and the wrap; a
+    build-time cache is what left the Dyslexic card wrapping short."""
+    import inspect
+    src = inspect.getsource(guide_tour.Tour._show)
+    assert "_box_px(app, CARD_CHARS)" in src
+    assert "self._card_pad = int(getattr(self._card_w" in src
+    assert "self._card_wh = (_cw," in src

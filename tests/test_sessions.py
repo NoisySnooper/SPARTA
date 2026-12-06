@@ -1,4 +1,4 @@
-"""Multi-tab session isolation tests (v1.4 core).
+"""Multi-tab session isolation tests.
 
 A "tab" is a stored session swapped into the single shared UI. These lock the
 guarantee that data, control settings, trace visibility, folders and undo

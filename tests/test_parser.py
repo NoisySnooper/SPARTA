@@ -1,7 +1,7 @@
 """
 Filename-grammar tests for engine.parse_segment_filename.
 
-These lock the parser behavior added in v1.2.x: optional segment suffix,
+These lock the parser behavior: optional segment suffix,
 0 GPa allowed, missing-pressure-defaults-to-0, branch/rep in either order,
 and the rejection paths. Pure string logic, no file I/O.
 

@@ -1,27 +1,10 @@
-"""Round R6b: the workbench's split policy, grab priority and file destination.
-
-Each test pins one finding from the v1.4.9 usability probe:
-
-  - B1  the centre split gave the FFT canvas 160 px at 1400x860;
-  - B3  the pop-out was finished and unreachable;
-  - F6  Save series wrote into the bundled demo folder, i.e. the install dir;
-  - F7  the empty workbench recited the mouse grammar over an empty plot;
-  - F13 the results window opened 1480x840 whatever the screen;
-  - F15 a role glyph lost its grab to the peak it was standing on;
-  - P1  tight_layout wrote a UserWarning to stdout on every redraw;
-  - P3  the Solve button's label carried a leading space.
-
-Runs against the suite's ONE shared App (tests/conftest.py).  Nothing here
-computes an FFT: the split, the destination and the grab priority are all
-decided from geometry and state.
-"""
-import os
-import warnings
-
-import pytest
+"""The fringe workbench frame: lazy build, guide split, tear-off, window caps, gesture routing."""
 
 import fringe_panel
-from conftest import gui, make_result, shared_app
+import os
+import pytest
+import warnings
+from conftest import by_text, gui, make_result, ROOT, shared_app
 
 USES_APP = True
 pytestmark = gui
@@ -30,6 +13,18 @@ pytestmark = gui
 @pytest.fixture(scope="module")
 def a():
     return shared_app()
+
+# ---------------------------------------------------------------------------
+# item 5 - the Fringe TAB builds the workbench too
+# ---------------------------------------------------------------------------
+# the workbench cards mirror Matthew's sidebar.  Membership is
+# asserted against the LIVE _collapsibles registry, which is what the
+# honesty gate reads too.
+# there is no standalone Defringe section: its one switch lives in
+# the workbench, where the FFT removal card IS the defringe control.
+FRINGE_SECTIONS = ["Stack", "Session", "Pressure point",
+                   "FFT removal", "Refractive Index from Intensity",
+                   "Panels"]
 
 
 @pytest.fixture
@@ -48,6 +43,62 @@ def fw(a):
     w._trace.update(keep[3])
     w._label = keep[4]
     a.results = keep[5]
+
+
+def test_fringe_tab_selection_builds_the_workbench(a):
+    keep = a.rnotebook.index(a.rnotebook.select())
+    try:
+        names = a._tab_names()
+        a.rnotebook.select(names.index("Fringe"))
+        a._on_tab_changed()
+        ROOT.update_idletasks()
+        assert a._fringe._built, "selecting the Fringe tab must build it"
+        got = {r["key"] for r in a._collapsibles}
+        assert set(FRINGE_SECTIONS) <= got
+    finally:
+        a.rnotebook.select(keep)
+        a._on_tab_changed()
+
+
+def test_late_built_fringe_cards_keep_section_order(a):
+    names = a._tab_names()
+    keep = a.rnotebook.index(a.rnotebook.select())
+    try:
+        a.rnotebook.select(names.index("Fringe"))
+        a._on_tab_changed()
+        ROOT.update_idletasks()
+        recs = {r["key"]: r for r in a._collapsibles}
+        ys = [(recs[k]["cont"].winfo_y(), k) for k in FRINGE_SECTIONS
+              if k in recs]
+        assert [k for _y, k in sorted(ys)] == FRINGE_SECTIONS
+    finally:
+        a.rnotebook.select(keep)
+        a._on_tab_changed()
+
+
+def test_late_built_fringe_cards_match_the_header_of_a_born_early_one(a):
+    names = a._tab_names()
+    keep = a.rnotebook.index(a.rnotebook.select())
+    try:
+        a.rnotebook.select(names.index("Fringe"))
+        a._on_tab_changed()
+        ROOT.update_idletasks()
+        recs = {r["key"]: r for r in a._collapsibles}
+
+        def sig(key):
+            r = recs[key]
+            return (str(r["title_lbl"].cget("foreground")),
+                    str(r["title_lbl"].cget("font")),
+                    str(r["marker"].cget("foreground")),
+                    str(r["caret"].cget("foreground")))
+        # every workbench card is built on demand, so the
+        # baseline is a section born with the window
+        base = sig("Plot mode")
+        for k in FRINGE_SECTIONS:       # built on demand
+            assert sig(k) == base, k
+    finally:
+        a.rnotebook.select(keep)
+        a._on_tab_changed()
 
 
 # ---------------------------------------------------------------------------
@@ -98,8 +149,8 @@ def test_forced_is_the_one_way_past_the_floor(fw):
 
 
 def test_a_dragged_width_is_remembered_not_only_on_the_way_out(fw):
-    """fr_guide_w sat at 0 for good, because only hide and deactivate ever
-    wrote it.  The pane's own button release writes it now."""
+    """The pane's own button release writes fr_guide_w, not only hide and
+    deactivate, so a dragged width is remembered."""
     binds = fw._center_pw.bind()
     assert "<ButtonRelease-1>" in binds
     assert "<Configure>" in binds
@@ -121,7 +172,7 @@ def test_the_view_switch_carries_a_tear_off(fw):
 
 
 # ---------------------------------------------------------------------------
-# F6 -- where Save series writes
+# where Save series writes
 # ---------------------------------------------------------------------------
 def test_the_bundled_demo_folder_is_never_written_into(fw, tmp_path):
     here = os.path.dirname(os.path.abspath(fringe_panel.__file__))
@@ -153,7 +204,7 @@ def test_the_bundled_demo_folder_is_never_written_into(fw, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# F7 -- an empty workbench says something true
+# an empty workbench says something true
 # ---------------------------------------------------------------------------
 def test_the_mouse_grammar_waits_for_data(a, fw):
     keep = list(a.results)
@@ -168,7 +219,7 @@ def test_the_mouse_grammar_waits_for_data(a, fw):
 
 
 # ---------------------------------------------------------------------------
-# F13 -- no window bigger than the screen it opens on
+# no window bigger than the screen it opens on
 # ---------------------------------------------------------------------------
 def test_a_window_is_capped_at_a_share_of_the_screen(fw):
     sw, sh = fw._screen_cap()
@@ -190,7 +241,7 @@ def test_a_window_is_capped_at_a_share_of_the_screen(fw):
 
 
 # ---------------------------------------------------------------------------
-# F15 -- a glyph wins the press it is standing under
+# a glyph wins the press it is standing under
 # ---------------------------------------------------------------------------
 def test_a_glyph_within_reach_beats_the_notch_toggle(a, fw):
     """The glyph sits ON its peak, so the old "nearest thing wins" test
@@ -225,10 +276,10 @@ def test_a_glyph_within_reach_beats_the_notch_toggle(a, fw):
 
 
 # ---------------------------------------------------------------------------
-# P1 / P3 -- the quiet ones
+# the quiet ones
 # ---------------------------------------------------------------------------
 def test_tight_layout_keeps_its_complaints_to_itself(fw):
-    """A figure too small for its margins used to say so on stdout once per
+    """A figure too small for its margins must not say so on stdout once per
     redraw; a warning from anywhere else still has to get through."""
     from matplotlib.figure import Figure
     fig = Figure(figsize=(0.4, 0.4))
@@ -248,7 +299,7 @@ def test_tight_layout_keeps_its_complaints_to_itself(fw):
 
 def test_the_workbench_buttons_carry_no_stray_leading_space(fw):
     from conftest import walk
-    # R7: the workbench's brand buttons are Plot point (record) and
+    # the workbench's brand buttons are Plot point (record) and
     # Compute fits (the intensity fitters)
     labels = [w.cget("text") for w in walk(fw.app.root)
               if getattr(w, "_tier", None) is not None
@@ -256,3 +307,32 @@ def test_the_workbench_buttons_carry_no_stray_leading_space(fw):
                                                   "Compute fits")]
     assert labels, "the two workbench brand buttons were not found"
     assert all(t == t.strip() for t in labels), labels
+
+
+# ---------------------------------------------------------------------------
+# B1 / B2: the Detection card and the Defringe switch
+# ---------------------------------------------------------------------------
+def test_detection_is_a_card_again_and_panels_reveals_it(a):
+    fw = a._fringe
+    fw.build()
+    assert "Detection" in fringe_panel.FRINGE_SECTIONS
+    rec = next((r for r in a._collapsibles if r["key"] == "Detection"), None)
+    assert rec is not None, "Detection is not a collapsible card"
+    assert rec["cat"] == "Fringe"
+    # it sits above FFT removal in the column
+    order = [r["key"] for r in a._collapsibles if r["cat"] == "Fringe"]
+    assert order.index("Detection") < order.index("FFT removal")
+    # its gates are the panel's own variables
+    for var in ("wlmin_v", "wlmax_v", "ntmin_v", "ntmax_v", "pmax_v",
+                "tol_v", "suppress_v"):
+        assert getattr(fw, var, None) is not None, var
+    for cap in ("Window (nm)", "n*t band (um)", "Fisher p", "Agree tol"):
+        assert by_text(rec["body"], cap) is not None, cap
+    assert set(fw._rep) == {"nt", "p", "corr"}
+    # the Panels row opens the card rather than a window
+    was = len(ROOT.winfo_children())
+    a._set_collapsed(rec, True)
+    assert fw._open_detection() is rec["cont"]
+    ROOT.update_idletasks()
+    assert not rec["collapsed"]
+    assert len(ROOT.winfo_children()) == was, "a window opened"

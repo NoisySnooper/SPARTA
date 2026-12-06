@@ -1,4 +1,4 @@
-"""v1.5.1: the settings file is .sparta_settings.json; a folder that only
+"""The settings file is .sparta_settings.json; a folder that only
 has the old .quicklook_settings.json is brought forward by COPYING it.
 
 Every file here lives in pytest's tmp_path. The two live files beside the
@@ -44,7 +44,7 @@ def _bytes(p):
         return f.read()
 
 
-def test_names():
+def test_settings_file_names_new_and_legacy():
     assert os.path.basename(app.SETTINGS_PATH) != OLD
     assert app.LEGACY_SETTINGS_NAME == OLD
     src = open(os.path.join(HERE, "app.py"), encoding="utf-8").read()

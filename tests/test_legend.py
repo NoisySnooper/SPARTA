@@ -1,8 +1,8 @@
 """
 Legend ordering / dedup / channel-tag tests for App._ordered_legend.
 
-Locks the v1.2.2 fix that collapsed nine identical "0.00 GPa - C" entries
-into distinct, tagged labels, and the v1.4.8 branch-tag controls (display
+Locks the rule that collapses nine identical "0.00 GPa - C" entries
+into distinct, tagged labels, and the branch-tag controls (display
 only: the internal branch keys, the D-list files, the C/D-tagged CSV export
 letters and filename parsing all stay exactly C / D).
 
@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from conftest import gui, shared_app
+import app
 
 USES_APP = True
 pytestmark = gui
@@ -101,8 +102,29 @@ def test_branch_controls_round_trip_through_the_preset_registry(a):
     assert a.legend_branch_tags.get() is False
     assert (a.legend_branch_c.get(), a.legend_branch_d.get()) == ("inc", "dec")
 
-    # a pre-v1.4.8 payload has none of these keys: the defaults must survive
+    # an older payload has none of these keys: the defaults must survive
     a._apply_preset_data(dict(a._defaults))
     a._apply_preset_data({"cmap": "magma", "legend_on": True})
     assert a.legend_branch_tags.get() is True
     assert a._ordered_legend([(1, 0.5, "D")])[1] == ["0.50 GPa - D"]
+
+
+# ---------------------------------------------------------------- labels --
+@gui
+def test_branch_label_is_one_capped_line(a):
+    """legend_branch_c / _d are free-text entries whose value went into the
+    legend verbatim: 'a\\nb' gave a two-line key and 'X'*500 a
+    500-character one."""
+    a.legend_branch_tags.set(True)
+    a.legend_branch_c.set("a\nb")
+    assert a._branch_label("C") == "a b"
+    a.legend_branch_c.set("first\r\n\tsecond")
+    assert a._branch_label("C") == "first second"
+    a.legend_branch_c.set("X" * 500)
+    assert len(a._branch_label("C")) == app.BRANCH_LABEL_MAX
+    a.legend_branch_c.set("  \n  ")
+    assert a._branch_label("C") == "C"          # blank -> the letter
+    a.legend_branch_c.set(" comp ")
+    assert a._branch_label("C") == "comp"       # ordinary case unchanged
+    a.legend_branch_c.set("two  spaces")
+    assert a._branch_label("C") == "two  spaces"

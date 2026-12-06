@@ -1,30 +1,9 @@
-"""R7 -- the workbench-fidelity rebuild: the sidebar mirrors Matthew's GUI.
-
-What this file pins down, each rule taken from defringe_dac.py's
-launch_fft_gui and asserted against the SPARTA port:
-
-  - his defaults, verbatim: n_medium 1.2 (manual), n_sample 1.5,
-    d2/t/d1 = 0/20/0, low-pass 15 um per channel, both on;
-  - Lock In redistribution (_on_d_edit / _on_total_edit): d2 and t
-    trade off, d1 splits pro rata with spill, Total grows d2 and
-    drains d1 -> d2 -> t;
-  - the low-pass is PER CHANNEL, in the compute signature and the
-    session payload, and a pre-R7 scalar payload still loads;
-  - Clear notches keeps the fundamental listed but unticked;
-  - Export cleaned spectrum writes his exact columns;
-  - the pressure dropdown walks compression ascending then
-    decompression descending, and the folder reader orders and
-    labels spectra the same way;
-  - the sidebar builds his cards under their gated titles.
-
-Runs against the suite's ONE shared App (tests/conftest.py).
-"""
-import os
-
-import numpy as np
-import pytest
+"""Workbench basics matched to the source program: cards, lock-ins, per-channel low-pass, folder read, export."""
 
 import fringe_panel
+import numpy as np
+import os
+import pytest
 from conftest import gui, make_result, shared_app
 
 USES_APP = True
@@ -74,21 +53,12 @@ def test_the_sidebar_builds_his_cards(a, fw):
     got = {r["key"] for r in a._collapsibles}
     for key in fringe_panel.FRINGE_SECTIONS:
         assert key in got, key
-    # the pre-R7 cards are gone. R14 gave Detection a card of its own
-    # again, so it is asserted PRESENT above, with the rest of
+    # the old card names are gone. Detection has a card of its own,
+    # so it is asserted PRESENT above, with the rest of
     # FRINGE_SECTIONS.
     assert "Detection" in got
     for key in ("Notches", "Roles & solve", "Series"):
         assert key not in got, key
-
-
-def test_his_defaults_verbatim():
-    d = fringe_panel.SETTINGS_DEFAULTS
-    assert d["fr_medium"] == "Other"
-    assert d["fr_medium_n"] == 1.2
-    assert d["fr_n_sample"] == 1.50
-    assert (d["fr_d1_um"], d["fr_t_um"], d["fr_d2_um"]) == (0.0, 20.0, 0.0)
-    assert d["fr_lp_cutoff_um"] == 15.0
 
 
 def test_low_pass_is_per_channel(fw):
@@ -233,7 +203,7 @@ def test_read_folder_parses_orders_and_labels(fw, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# session payload: per-channel low-pass, and the pre-R7 migration
+# session payload: per-channel low-pass, and the legacy migration
 # ---------------------------------------------------------------------------
 def test_save_state_carries_per_channel_lowpass_and_legacy_loads(fw):
     fw.lp_on_v["Background"].set(True)
@@ -244,7 +214,7 @@ def test_save_state_carries_per_channel_lowpass_and_legacy_loads(fw):
     lp = d["notch"]["lowpass"]
     assert lp["Background"] == [True, 18.0]
     assert lp["Sample"] == [False, 15.0]
-    # a pre-R7 payload holds a scalar pair: both channels take it
+    # a legacy payload holds a scalar pair: both channels take it
     legacy = dict(d)
     legacy["notch"] = {"halfwidth": 3.0, "lowpass": True,
                        "lp_cutoff": 21.0}

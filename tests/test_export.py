@@ -1,42 +1,17 @@
-"""R20 wave E-app: one CSV per trace, and one window that writes it.
-
-R19 put every data file behind one ticked list. R20 merges the files
-themselves: a ticked row is a COLUMN in the trace's own absorbance CSV, or
-(for C/D) a rule about that file's name, so a folder holds one file per
-measurement instead of three spellings of it. The same five ticks drive the
-end of a Run and the new Export dialog.
-
-One test per ruling:
-
-  * the five rows, their labels and the muted always-on Absorbance row;
-  * the crop widgets left the section and live in the dialog;
-  * the dialog opens from the section button, the left-panel Export...
-    button and Ctrl+E, and is the modal trio (transient, grab, Escape);
-  * with no traces it still opens, says so in the warning role, and cannot
-    export;
-  * _write_final_csvs' header order for every tick combination, and the
-    crop;
-  * the C/D name rule, including the untagged twin that has to go;
-  * the dialog writes, leaves ONE _export.provenance.json, and reports in
-    both status lines;
-  * a Run rewrites its CSVs with the ticked columns, logs one line and
-    merges "columns" into the reduction sidecar; nothing ticked, no
-    rewrite;
-  * status labels hold no row while they have nothing to say;
-  * the saved section order learns Data files;
-  * My notes is the first-launch Guide view.
-
-Runs against the suite's ONE shared App (tests/conftest.py).
-"""
-import json
-import os
-
-import numpy as np
-import pytest
+"""Export: the Data files section, the Export dialog, CSV columns and guards."""
 
 import app
-from conftest import (gui, make_result, offscreen, open_dialog,
-                      realized, shared_app)
+import conftest
+import engine
+import json
+import numpy as np
+import os
+import pytest
+import subprocess
+import sys
+from conftest import (gui, make_result, offscreen, open_dialog, realized,
+                      ROOT, shared_app)
+from helpers import _inside
 
 USES_APP = True
 pytestmark = gui
@@ -45,6 +20,29 @@ pytestmark = gui
 @pytest.fixture(scope="module")
 def a():
     return shared_app()
+
+
+# --------------------------------------------------------------- helpers ---
+def _section(a, title):
+    return [r for r in a._collapsibles if r["key"] == title][0]
+
+
+def _walk(parent):
+    for c in parent.winfo_children():
+        yield c
+        for g in _walk(c):
+            yield g
+
+
+def _labels(parent, cls):
+    out = []
+    for w in _walk(parent):
+        if w.winfo_class() == cls:
+            try:
+                out.append(w.cget("text"))
+            except Exception:
+                pass
+    return out
 
 
 # --------------------------------------------------------------- helpers ---
@@ -77,28 +75,6 @@ def _tick(a, **kw):
         a.export_products[k].set(bool(kw.get(k, False)))
 
 
-def _section(a, title):
-    return [r for r in a._collapsibles if r["key"] == title][0]
-
-
-def _walk(parent):
-    for c in parent.winfo_children():
-        yield c
-        for g in _walk(c):
-            yield g
-
-
-def _labels(parent, cls):
-    out = []
-    for w in _walk(parent):
-        if w.winfo_class() == cls:
-            try:
-                out.append(w.cget("text"))
-            except Exception:
-                pass
-    return out
-
-
 def _head(path):
     with open(path, encoding="utf-8") as f:
         return f.readline().rstrip("\r\n").split(",")
@@ -108,9 +84,184 @@ def _rows(path):
     with open(path, encoding="utf-8") as f:
         return [ln.rstrip("\r\n").split(",") for ln in f if ln.strip()]
 
-
 BASE = ["Wavelength_nm", "Wavenumber_cm-1", "Absorbance", "Dark",
         "Background", "Sample"]
+
+
+# --------------------------------------------------------------- helpers ---
+def _res(dac, sample, pstr, pval):
+    return make_result("%s %s %.2f GPa" % (dac, sample, pval), pval, n=12,
+                       dac=dac, sample=sample, pstr=pstr)
+
+
+# ------------------------------------------------------------------- files --
+def _collide():
+    """Four records, two distinct engine labels: 12.500 / 12.501 / 12.504
+    all print '12.50 GPa'."""
+    return [_res("Y04", "A", "12p5", 12.500),
+            _res("Y04", "A", "12p50", 12.501),
+            _res("Y04", "A", "12p500", 12.504),
+            _res("Y04", "B", "20p0", 20.0)]
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, HERE)
+
+CLI = os.path.join(HERE, "cli.py")
+
+DEMO = os.path.join(HERE, "demo_data")
+
+# both live settings names: the current file and the legacy one
+LIVE_SETTINGS = (os.path.join(HERE, ".sparta_settings.json"),
+                 os.path.join(HERE, ".quicklook_settings.json"))
+
+TIMEOUT = 300
+
+
+def _env(tmp, keep_shim=True):
+    env = dict(os.environ)
+    env["MPLBACKEND"] = "Agg"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["TMP"] = env["TEMP"] = env["TMPDIR"] = str(tmp)
+    if not keep_shim:
+        env.pop("PYTHONPATH", None)
+    return env
+
+
+def run_cli(args, tmp, keep_shim=True):
+    tmp.mkdir(parents=True, exist_ok=True)
+    return subprocess.run([sys.executable, "-B", CLI] + list(args),
+                          cwd=HERE, env=_env(tmp, keep_shim),
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True, encoding="utf-8",
+                          timeout=TIMEOUT)
+
+
+def _stat(path):
+    try:
+        st = os.stat(path)
+        return (st.st_size, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _leftover_temp(tmp):
+    return [n for n in os.listdir(str(tmp)) if n.startswith("sparta_cli_")]
+
+
+@pytest.fixture(scope="module")
+def live_before():
+    before = [_stat(p) for p in LIVE_SETTINGS]
+    yield before
+    assert [_stat(p) for p in LIVE_SETTINGS] == before, \
+        "a live settings file changed"
+
+
+# ------------------------------------------------------- the four ticks ----
+def test_the_product_ticks_default_and_persist_in_settings(a):
+    """Defringed on, the other three off; every tick reaches the settings
+    FILE at once; and none of them is a preset variable."""
+    assert app.EXPORT_PRODUCT_DEFAULTS == {"defringed": True,
+                                           "smoothed": False,
+                                           "cd_tagged": False,
+                                           "formula": False}
+    assert app.EXPORT_PRODUCT_ORDER == ("absorbance", "defringed", "smoothed",
+                                        "formula", "cd_tagged")
+    assert a._products() == {"absorbance": True, "defringed": True,
+                             "smoothed": False, "cd_tagged": False,
+                             "formula": False}
+    # Absorbance is a fact, not a choice: the row is ticked and disabled
+    assert a._abs_always.get() is True
+    assert str(a._product_checks["defringed"].cget("state")) != "disabled"
+
+    reg = a._preset_registry()
+    for k in app.EXPORT_PRODUCT_DEFAULTS:
+        assert k not in reg
+    assert "export_products" not in reg
+
+    a.export_products["smoothed"].set(True)
+    with open(app.SETTINGS_PATH) as f:
+        data = json.load(f)
+    assert data["export_products"] == {"defringed": True, "smoothed": True,
+                                       "cd_tagged": False, "formula": False}
+    assert a._products()["smoothed"] is True
+    a.export_products["smoothed"].set(False)
+    with open(app.SETTINGS_PATH) as f:
+        assert json.load(f)["export_products"]["smoothed"] is False
+
+
+# ------------------------------------------------------ where it all is ----
+def test_the_data_files_section_holds_the_list_and_the_button(a):
+    """EXPORT > DATA FILES exists, sits under the Export tab, carries the
+    five rows in order, the button and the status line; and the sections it
+    took controls from have let them go."""
+    assert a._section_cat["Data files"] == "Export"
+    sec = _section(a, "Data files")
+    assert sec["cat"] == "Export"
+    body = sec["body"]
+    assert _labels(body, "TCheckbutton") == [
+        "Absorbance data (always)", "Defringed data", "Smoothed data",
+        "Formula values", "C/D tag in file name"]
+    assert "Include in each trace's CSV:" in _labels(body, "Label")
+    for w in (a._export_data_btn, a._data_status):
+        assert _inside(body, w)
+    assert a._export_data_btn.cget("text") == "Export data" + chr(0x2026)
+    assert a._data_status.cget("text") == ""          # empty at birth
+    # Crop is export-only, so its widgets live in the dialog and the
+    # section carries no entry at all
+    assert [w for w in _walk(body) if w.winfo_class() == "TEntry"] == []
+    ex = _section(a, "Export")["body"]
+    assert "Crop" not in _labels(ex, "TCheckbutton")
+    # 'Export CSV...' is gone from EXPORT > EXPORT
+    assert not [t for t in _labels(ex, "TButton")
+                if t.startswith("Export CSV")]
+    # the branch-tagged CSVs left DATA > TRACES
+    tr = _section(a, "Traces")["body"]
+    assert not [t for t in _labels(tr, "TButton") if "C/D" in t]
+    assert "Export D list (CSV) by selection" in _labels(tr, "TButton")
+    # 'Find a setting' reads the new widgets without being told about them
+    sec["search_text"] = None
+    blob = a._section_text(sec)
+    for word in ("defringed data", "c/d tag in file name", "export data"):
+        assert word in blob, word
+
+
+def test_data_files_sits_between_export_and_3d_printing(a):
+    """The section's SLOT, not just its tab.
+
+    _reorder_sections packs each tab from App.SECTION_ORDER, the factory
+    baseline, and appends whatever it does not recognise after it. A key
+    missing from that tuple is therefore packed in the tail, BELOW
+    3D Printing, which is the wrong place for 'Data files'. It
+    belongs between Export and 3D Printing: in the tuple, and on the live
+    Export page. (A settings file whose saved order predates the section
+    gets the same slot in _migrate_settings; see test_layout.py.)
+    """
+    order = list(app.App.SECTION_ORDER)
+    assert "Data files" in order, "SECTION_ORDER never learned the section"
+    assert order.index("Data files") == order.index("Export") + 1
+    assert order.index("Data files") < order.index("3D Printing")
+    recs = {r["key"]: r for r in a._collapsibles if r["cat"] == "Export"}
+    trio = ("Export", "Data files", "3D Printing")
+    conts = [recs[k]["cont"] for k in trio]
+    page = conts[0].master
+    assert all(c.master is page for c in conts), "not one Export page"
+    slaves = list(page.pack_slaves())
+    pos = [slaves.index(c) for c in conts]
+    assert pos == sorted(pos), [str(w) for w in slaves]
+    a.root.update_idletasks()
+    ys = [c.winfo_y() for c in conts]
+    assert ys == sorted(ys), dict(zip(trio, ys))
+
+
+def test_ctrl_e_is_bound_to_the_data_export(a):
+    """The Run/export pair: Ctrl+Return runs, Ctrl+E opens the Export
+    dialog."""
+    assert a.root.bind("<Control-e>")
+    assert a.root.bind("<Control-Return>")
+    assert callable(a._open_export_dialog)
+    assert not hasattr(a, "_export_data")
 
 
 # ------------------------------------------------------------ the section ---
@@ -130,7 +281,7 @@ def test_the_five_rows_say_columns_not_files(a):
     assert str(abs_row.cget("style")) == "Muted.TCheckbutton"
     assert a._abs_always.get() is True
     assert str(a._product_checks["defringed"].cget("state")) != "disabled"
-    # every row carries its tooltip, and none of them names a file any more
+    # every row carries its tooltip, and none of them names a file
     for k in app.EXPORT_ROW_ORDER:
         tip = app.EXPORT_ROW_TIPS[k]
         assert tip and "_absorbance_notch.csv" not in tip
@@ -219,7 +370,7 @@ def test_the_dialog_with_no_traces_says_so_and_will_not_write(a):
 
 
 def test_the_dialog_ends_under_its_own_last_row(a):
-    """R20 H1 (Nhan): the window was built at _dialog_size(78, 66) and kept
+    """The window must not be built at _dialog_size(78, 66) and kept
     a further seven em back for a status line that was not packed yet, so
     about 90 px of empty ground sat between the note and the button bar.
 
@@ -342,7 +493,7 @@ def test_write_final_csvs_header_order_for_every_tick_combination(
 
 
 def test_a_formula_header_that_is_already_taken_is_renamed(a, tmp_path):
-    """R20 H2 (Nhan): the built-in Absorbance formula's CSV key is exactly
+    """The built-in Absorbance formula's CSV key is exactly
     "Absorbance", which is also one of engine's six frozen base columns, so
     a file written with Formula values ticked carried that name twice and
     engine.load_processed_folder -- which finds its columns BY NAME -- kept
@@ -585,61 +736,160 @@ def test_the_run_reuses_the_columns_its_worker_already_computed(a, tmp_path):
     assert "CSV   FAIL" not in a.log.get("1.0", "end")
 
 
-# ------------------------------------------------------------ the spacing ---
-def test_a_status_label_holds_no_row_until_it_has_something_to_say(a):
-    """Both status lines are born unpacked and go through _show_status, so
-    the gap under Data files and 3D Printing is the section gap and nothing
-    else."""
-    for lbl in (a._data_status, a._stl_status):
-        assert getattr(lbl, "_status_pack", None), lbl
-        a._show_status(lbl, "")
-        assert lbl.winfo_manager() == ""
-        a._show_status(lbl, "something", app.STATE)
-        assert lbl.winfo_manager() == "pack"
-        assert lbl.cget("text") == "something"
-        assert lbl.cget("fg") == a._state_fg()
-        a._show_status(lbl, "trouble", app.WARN)
-        assert lbl.cget("fg") == a._semantic_fg(app.SEM_WARN)
-        a._show_status(lbl, "")
-        assert lbl.winfo_manager() == ""
-        assert lbl.cget("text") == ""
-    a._show_status(None, "no widget, no crash")
+# ---- items 7 / 12: the settings-backed defaults -----------------------------
+def test_journal_preset_and_export_format_defaults_round_trip(a):
+    """Both remember the last pick, both reach the settings FILE, and both
+    fall back cleanly when the stored value means nothing."""
+    a.fig_preset.set("custom")
+    a._set_fig_preset_default()
+    assert a.settings["fig_preset_default"] == "custom"
+    assert "Current is the default" in a.fig_preset_default_btn.cget("text")
+
+    a.fig_preset.set("Nature single (89 mm)")
+    ROOT.update_idletasks()
+    # the star clears the moment the live pick and the saved default differ
+    assert a.fig_preset_default_btn.cget("text") == "Set as default"
+    a._set_fig_preset_default()
+    assert "Current is the default" in a.fig_preset_default_btn.cget("text")
+    with open(app.SETTINGS_PATH) as f:
+        assert json.load(f)["fig_preset_default"] == "Nature single (89 mm)"
+    assert a._load_settings()["fig_preset_default"] == "Nature single (89 mm)"
+    # the build reads the same key the Set-as-default button writes
+    a.settings["fig_preset_default"] = "APS 2-col (7.0 in)"
+    assert a.settings.get("fig_preset_default", "custom") == "APS 2-col (7.0 in)"
+    a.fig_preset.set("custom")
+    a._set_fig_preset_default()
+
+    a.settings.pop("last_export_ext", None)
+    dext, types = a._export_types()
+    assert dext == ".png" and types[0][0] == "PNG"
+    assert a._remember_export_ext(".SVG") is True
+    assert a.settings["last_export_ext"] == "svg"
+    with open(app.SETTINGS_PATH) as f:
+        assert json.load(f)["last_export_ext"] == "svg"
+    dext, types = a._export_types()
+    assert dext == ".svg"
+    assert types[0] == ("SVG", "*.svg")
+    assert len(types) == 5 and len(set(types)) == 5   # nothing lost
+    assert a._remember_export_ext("docx") is False    # junk is ignored
+    assert a.settings["last_export_ext"] == "svg"
+    a.settings["last_export_ext"] = "nonsense"
+    dext, types = a._export_types()
+    assert dext == ".png" and types[0][0] == "PNG"    # unknown -> png
+    a.settings.pop("last_export_ext", None)
 
 
-# --------------------------------------------------------- settings + guide -
-def test_a_saved_section_order_learns_data_files(a):
-    """Nhan's own settings hold a dragged order written before the section
-    existed, and _reorder_sections packs an unknown key AFTER everything it
-    knows -- which is why his build showed Data files last. The migration
-    gives it its factory slot."""
-    keep = a.settings.get("section_order")
+# ---- guards on empty and short data -------------------------------------------
+def test_export_actions_guard_on_an_empty_tab(a):
+    """Save plot / Copy figure / Batch export had no `if not self.results`,
+    so a blank tab exported a 300-dpi picture of the placeholder."""
+    old_results = a.results
+    seen = []
+    a.results = []
+    a._warn = lambda t, m: seen.append((t, m))
     try:
-        a.settings["section_order"] = {
-            "Export": ["Figure", "Export", "3D Printing"],
-            "Plot": ["Plot mode"]}
-        a._migrate_settings()
-        seq = a.settings["section_order"]["Export"]
-        assert seq == ["Figure", "Export", "Data files", "3D Printing"]
-        assert a.settings["section_order"]["Plot"] == ["Plot mode"]
-        a._migrate_settings()                      # idempotent
-        assert a.settings["section_order"]["Export"].count("Data files") == 1
+        a._save_plot()
+        a._copy_clipboard()
+        a._batch_export()
     finally:
-        if keep is None:
-            a.settings.pop("section_order", None)
-        else:
-            a.settings["section_order"] = keep
+        del a._warn
+        a.results = old_results
+    assert [t for t, _m in seen] == ["Save plot", "Copy figure",
+                                     "Batch export"]
+    # the exact phrasing the six sibling actions already use
+    assert {m for _t, m in seen} == {"Load data first (pick folders and Run)."}
 
 
-def test_my_notes_is_the_first_launch_guide_view(a):
-    """The box is a scratchpad first and a manual second, so a settings file
-    with no ref_view opens on My notes; the last pick is still remembered.
+@gui
+def test_export_smoothed_survives_a_short_trace(a, tmp_path):
+    """The smoothed loop had no try/except, so the crash escaped into the
+    Tk button callback and the export silently did nothing. The Smoothed COLUMN of
+    _write_final_csvs must keep that guard."""
+    a._finish_run([_res("Y04", "Arch29", "12p5", 12.5)], [], "dest")
+    for r in a.results:
+        a.trace_vars[r["label"]].set(True)
+    a.smooth_params["density_win"] = 6000           # > the 12-point trace
+    a.smooth_cache.clear()
+    a.show_smooth.set(True)
+    res = a._write_final_csvs(a.results, str(tmp_path), columns=["smoothed"])
+    assert len(res["paths"]) == 1
+    assert res["columns"] == ["Absorbance_smoothed"]
+    assert [f for f in os.listdir(str(tmp_path))
+            if f.endswith("_absorbance.csv")]
 
-    Asserted on the source, because the default is read once while the App
-    is being built and this suite builds exactly one (TESTING_POLICY 1)."""
-    src = open(app.__file__, encoding="utf-8").read()
-    assert 'self.settings.get("ref_view", "My notes")' in src
-    assert 'self.settings.get("ref_view", "Quick start")' not in src
-    a.ref_kind.set("My notes")
-    assert a.settings["ref_view"] == "My notes"      # the pick is remembered
-    a.ref_kind.set("Quick start")
-    assert a.settings["ref_view"] == "Quick start"
+
+@gui
+def test_counts_match_the_files_on_disk(a, tmp_path):
+    """The branch dict was keyed by engine label, and labels are not
+    unique: 4 files were written but the log line and the provenance
+    sidecar counted the 2 distinct LABELS, claiming 2 compression CSVs
+    that do not exist. The C/D row is a rule about the ONE CSV each
+    trace gets, so the count is simply how many files came back, and it is
+    still per record and not per label."""
+    a._finish_run([dict(r) for r in _collide()], [], "dest")
+    for r in a.results:
+        a.dvars[r["label"]].set(True)               # everything decompression
+    a.export_products["defringed"].set(False)       # base columns only
+    a.export_products["cd_tagged"].set(True)
+    res = a._write_final_csvs(a.results, str(tmp_path))
+    csvs = sorted(f for f in os.listdir(str(tmp_path))
+                  if f.endswith(".csv"))
+    assert len(csvs) == 4                           # was 2 labels
+    assert all("_d_" in f.lower() for f in csvs)
+    assert len(res["paths"]) == 4
+    assert res["params"]["n"] == 4
+    assert res["params"]["cd_names"] is True
+
+
+@gui
+def test_every_record_gets_its_own_file(a, tmp_path):
+    """Three records print ONE engine label, so a label-keyed answer
+    describes fewer points than there are files. The writer walks records,
+    not labels: four points, four distinct names, each carrying the letter
+    its own D box asks for."""
+    a._finish_run([dict(r) for r in _collide()], [], "dest")
+    assert len(a.dvars) == 2 < len(a.results) == 4    # the label trap itself
+    for r in a.results:
+        a.dvars[r["label"]].set(r["sample"] == "A")
+    names = [os.path.basename(p) for p in
+             a._write_final_csvs(a.results, str(tmp_path),
+                                 columns=[], cd_names=True)["paths"]]
+    assert sorted(names) == [
+        "Y04_A_12p500_D_absorbance.csv",
+        "Y04_A_12p50_D_absorbance.csv",
+        "Y04_A_12p5_D_absorbance.csv",
+        "Y04_B_20p0_C_absorbance.csv"]
+    assert len(set(names)) == 4
+
+
+# -------------------------------------------------------------- export ---
+def test_export_matches_program_writer(tmp_path, live_before):
+    out = tmp_path / "exp"
+    p = run_cli(["export", DEMO, "--out", str(out),
+                 "--columns", "defringed,smoothed", "--crop", "900,500"],
+                tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("Exported 5 CSV(s) from 5 trace(s) with ")
+    assert _leftover_temp(tmp_path) == []
+    assert (out / "_export.provenance.json").is_file()
+    got = sorted(n for n in os.listdir(str(out)) if n.endswith(".csv"))
+    assert len(got) == 5
+
+    # the program's own writer, same records, same options
+    a = conftest.shared_app()
+    results, _sk = engine.run(DEMO, str(tmp_path / "red"),
+                              log=lambda m: None)
+    results.sort(key=lambda r: r["pressure_val"])
+    ref = tmp_path / "ref"
+    res = a._write_final_csvs(results, str(ref),
+                              columns=["defringed", "smoothed"],
+                              crop_nm=(900.0, 500.0), cd_names=False)
+    want = sorted(os.path.basename(x) for x in res["paths"])
+    assert got == want
+    for n in got:
+        assert (out / n).read_bytes() == (ref / n).read_bytes(), n
+    hdr = (out / got[0]).read_text(encoding="utf-8").splitlines()[0]
+    assert "Absorbance_notch" in hdr and "Absorbance_smoothed" in hdr
+    wl = np.loadtxt(str(out / got[0]), delimiter=",", skiprows=1,
+                    usecols=0)
+    assert wl.min() >= 500.0 and wl.max() <= 900.0

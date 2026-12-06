@@ -1,4 +1,4 @@
-"""v1.5.1 engine: the fast CSV writer, retake records, and the tolerant loader.
+"""Engine: the fast CSV writer, retake records, and the tolerant loader.
 
 1. ``write_absorbance_csv`` builds the cell strings column-wise and joins
    them instead of type-checking every cell.  The file format is frozen
@@ -6,7 +6,7 @@
    the proof is byte parity against ``_reference_writer`` below: a private
    copy of the pre-1.5.1 writer, kept here on purpose so the comparison
    never depends on the code under test.
-2. ``process_group`` still returns the latest retake as the record and now
+2. ``process_group`` still returns the latest retake as the record and
    also attaches every retake (``rep_abs``, ``rep_ids``).
 3. ``load_processed_folder`` reads files with columns it does not know.
 
@@ -306,7 +306,7 @@ F1_COLS = ["Absorbance_mean", "Absorbance_sd", "N_repeats", "Valid",
            "Absorbance_minus_ref", "Absorbance_over_ref"]
 
 
-def test_loader_ignores_v151_and_unknown_columns(tmp_path):
+def test_loader_ignores_newer_and_unknown_columns(tmp_path):
     r = _rec(n=7)
     n = 7
     decoy = r["absorbance"] + 9.0

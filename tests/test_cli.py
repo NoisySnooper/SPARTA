@@ -10,20 +10,17 @@ import os
 import subprocess
 import sys
 
-import numpy as np
 import pytest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-import conftest                                          # noqa: E402
 import engine                                            # noqa: E402
 
-USES_APP = True                 # the byte-identity check uses the shared App
 
 CLI = os.path.join(HERE, "cli.py")
 DEMO = os.path.join(HERE, "demo_data")
-# both live settings names: v1.5.1 and later, and the pre-1.5.1 file
+# both live settings names: the current file and the legacy one
 LIVE_SETTINGS = (os.path.join(HERE, ".sparta_settings.json"),
                  os.path.join(HERE, ".quicklook_settings.json"))
 TIMEOUT = 300
@@ -155,39 +152,6 @@ def test_reduce_empty_folder_fails(tmp_path):
                 tmp_path)
     assert p.returncode == 1
     assert "no spectra" in p.stderr
-
-
-# -------------------------------------------------------------- export ---
-def test_export_matches_program_writer(tmp_path, live_before):
-    out = tmp_path / "exp"
-    p = run_cli(["export", DEMO, "--out", str(out),
-                 "--columns", "defringed,smoothed", "--crop", "900,500"],
-                tmp_path)
-    assert p.returncode == 0, p.stderr
-    assert p.stdout.startswith("Exported 5 CSV(s) from 5 trace(s) with ")
-    assert _leftover_temp(tmp_path) == []
-    assert (out / "_export.provenance.json").is_file()
-    got = sorted(n for n in os.listdir(str(out)) if n.endswith(".csv"))
-    assert len(got) == 5
-
-    # the program's own writer, same records, same options
-    a = conftest.shared_app()
-    results, _sk = engine.run(DEMO, str(tmp_path / "red"),
-                              log=lambda m: None)
-    results.sort(key=lambda r: r["pressure_val"])
-    ref = tmp_path / "ref"
-    res = a._write_final_csvs(results, str(ref),
-                              columns=["defringed", "smoothed"],
-                              crop_nm=(900.0, 500.0), cd_names=False)
-    want = sorted(os.path.basename(x) for x in res["paths"])
-    assert got == want
-    for n in got:
-        assert (out / n).read_bytes() == (ref / n).read_bytes(), n
-    hdr = (out / got[0]).read_text(encoding="utf-8").splitlines()[0]
-    assert "Absorbance_notch" in hdr and "Absorbance_smoothed" in hdr
-    wl = np.loadtxt(str(out / got[0]), delimiter=",", skiprows=1,
-                    usecols=0)
-    assert wl.min() >= 500.0 and wl.max() <= 900.0
 
 
 def test_export_processed_folder_base_columns(tmp_path):
