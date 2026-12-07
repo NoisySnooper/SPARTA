@@ -35,3 +35,13 @@ references:
         family-names: Diamond
     license: MIT
     repository-code: "https://github.com/matthewrdiamond/DAC-Absorption-Fringe-Analysis"
+  - type: website
+    title: "High-pressure tools: ruby. Fluorescence pressure calculation and thermocouple tools"
+    abstract: >-
+      The GSECARS online calculator. SPARTA's Pressure calculator and
+      Thermocouple converter follow its gauge set, its second ruby
+      temperature method, and its thermocouple types, coefficients and
+      cold-junction handling.
+    authors:
+      - name: "GSECARS, The University of Chicago"
+    url: "https://millenia.cars.aps.anl.gov/gsecars/ruby/ruby.htm"

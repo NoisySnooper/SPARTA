@@ -88,12 +88,12 @@ def test_mapped_combo_arrow_syncs_canonical_var(a):
 
 def test_arrow_registry_complete_and_stamped(a):
     pairs = a._combo_arrow_btns
-    # 41 rows x (prev, next). Every combo with spare room on its line
+    # 42 rows x (prev, next). Every combo with spare room on its line
     # takes a pair; a call that reaches an unpacked combo registers
     # nothing, which is why the count is not the call-site count.
     # the count includes the App-font picker, Shades, the direct labels'
-    # Backing and the 3D Printing shape picker.
-    assert len(pairs) == 82, len(pairs)
+    # Backing, the 3D Printing shape picker and the Mark color picker.
+    assert len(pairs) == 84, len(pairs)
     for b, glyph in pairs:
         assert glyph in ("chev_l", "chev_r")
         im = b.cget("image")

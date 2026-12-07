@@ -152,6 +152,12 @@ The release zips are made with `python tools/make_release.py <version>
 - The fringe-analysis core and the FFT-notch method are Matthew R.
   Diamond's, vendored with his permission (MIT):
   [github.com/matthewrdiamond/DAC-Absorption-Fringe-Analysis](https://github.com/matthewrdiamond/DAC-Absorption-Fringe-Analysis)
+- The Pressure calculator and the Thermocouple converter follow the
+  GSECARS online calculator, "high-pressure tools: ruby" (GeoSoilEnviroCARS,
+  The University of Chicago): its gauge set, its second ruby temperature
+  method, and its thermocouple types, coefficients and cold-junction
+  handling:
+  [millenia.cars.aps.anl.gov/gsecars/ruby/ruby.htm](https://millenia.cars.aps.anl.gov/gsecars/ruby/ruby.htm)
 
 ## License
 
