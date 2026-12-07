@@ -50,5 +50,5 @@ dist_win7/
 tests/TESTING_POLICY.md
 
 # release zips kept in the tree
-!SPARTA_v1.5.0_signed-runtime.zip
-!SPARTA_v1.5.0_win7.zip
+!SPARTA_v1.5.1_signed-runtime.zip
+!SPARTA_v1.5.1_win7.zip
