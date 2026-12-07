@@ -798,6 +798,8 @@ class BrandScale(tk.Canvas):
         return min(1.0, max(0.0, (v - self.lo) / span))
 
     def _jump(self, e):
+        if str(self.cget("state")) == "disabled":
+            return
         w = max(self.winfo_width(), 1)
         pad = 9
         f = min(1.0, max(0.0, (e.x - pad) / max(w - 2 * pad, 1)))
@@ -823,6 +825,9 @@ class BrandScale(tk.Canvas):
                              capstyle="round")
         # square knob: the brand's marker shape, unambiguous to grab
         kc = (self._hov or self._knob) if self._hot else self._knob
+        if str(self.cget("state")) == "disabled":
+            kc = self._trough
+            self.itemconfigure("all", fill=self._trough)
         self.create_rectangle(kx - r, cy - r, kx + r, cy + r, fill=kc,
                               outline=self._ring, width=2)
 
@@ -10303,6 +10308,15 @@ class App:
     # and stays under the legend (1e4) and the direct labels (1e5).
     WF3D_RIDGE_Z = 100
 
+    # Mark color choices for the measured-trace lines on the 3D surface.
+    # 'darker' scales the trace colour by WF3D_MARK_DARK; 'lighter' moves
+    # it WF3D_MARK_LIGHT of the way to white.
+    # 'shade' is darker on a trace with luminance above 0.5, else lighter.
+    WF3D_MARK_COLORS = ("auto", "shade", "darker", "lighter", "black",
+                        "white", "gray")
+    WF3D_MARK_DARK = 0.55
+    WF3D_MARK_LIGHT = 0.55
+
     # Traces-only 3D ridge: plain Line3D artists all sit at zorder 2 and
     # paint in the order they were added, so at some cameras a far trace
     # paints over a near one. Each draw re-ranks them far to near inside
@@ -13512,6 +13526,7 @@ class App:
                     "Azimuth": "rotate", "Zoom": "zoomm",
                     "Stretch X": "arr_h", "Stretch Y": "arr_d",
                     "Stretch Z": "arr_v", "3D line width": "widthI",
+                    "Mark width": "widthI",
                     "3D line opacity": "opacity",
                     "3D detail (points/ridge)": "detail",
                     "Pane opacity": "opacity", "Frame width": "widthI",
@@ -13542,6 +13557,8 @@ class App:
         ent.insert(0, fmt % var.get())
 
         def commit(_=None, lo=lo, hi=hi, var=var, ent=ent, fmt=fmt):
+            if str(sc.cget("state")) == "disabled":
+                return
             try:
                 v = float(ent.get())
             except ValueError:
@@ -13553,6 +13570,8 @@ class App:
 
         init = var.get()
         def reset(ev=None, var=var, ent=ent, fmt=fmt, init=init):
+            if str(sc.cget("state")) == "disabled":
+                return "break"
             var.set(init); ent.delete(0, "end"); ent.insert(0, fmt % init)
             self._redraw(); return "break"
         ent.bind("<Button-3>", reset); sc.bind("<Button-3>", reset)
@@ -14042,15 +14061,42 @@ class App:
         # Most of the sheet is interpolation. Say which
         # rows are measurement.
         self.wf3d_surf_ridges = tk.BooleanVar(value=True)
+        self.wf3d_mark_color = tk.StringVar(value="auto")
+        self.wf3d_mark_lw = tk.DoubleVar(value=1.0)
         mrc = ttk.Checkbutton(td, text="Mark measured traces",
                               variable=self.wf3d_surf_ridges,
                               command=self._redraw)
         mrc.pack(anchor="w", pady=PAD_ROW)
         Tooltip(mrc, "Draw every measured trace on the surface at its own "
-                     "series value. The marked lines show the heights the "
-                     "tool measured. The 3D line color, width and opacity "
-                     "style them. 'auto' picks black or white per trace, "
-                     "for the most contrast against the surface.")
+                     "series value. The marked lines show the measured "
+                     "heights. Mark color and Mark width style them. The "
+                     "3D line opacity sets their opacity.")
+        mkr = ttk.Frame(td); mkr.pack(fill="x", pady=PAD_ROW)
+        self._lbl(mkr, text="Mark color", width=14).pack(side="left")
+        mkcb = ttk.Combobox(mkr, textvariable=self.wf3d_mark_color,
+                            state="readonly", width=10,
+                            values=list(self.WF3D_MARK_COLORS))
+        mkcb.pack(side="left", fill="x", expand=True, padx=(PAD_X, 0))
+        self._wf3d_mark_cb = mkcb
+        self._wf3d_mark_arrows = self._combo_arrows(mkcb, "mark color") or ()
+        self.wf3d_mark_color.trace_add("write", lambda *a: self._redraw())
+        Tooltip(mkr, "Color of the marked lines. 'auto' picks black or "
+                     "white per trace, for the most contrast against the "
+                     "surface, or takes the 3D line color when that is "
+                     "set. 'shade' keeps each trace's own color, darker on "
+                     "light traces and lighter on dark ones. 'darker' and "
+                     "'lighter' shade every trace one way; darker reads "
+                     "like the outlines in 3D ridge and is the quietest. "
+                     "black, white and gray paint every line the same.")
+        mwsc, mwent = self._slider_row(td, "Mark width", self.wf3d_mark_lw,
+                                       0.3, 4.0, "%.2f")
+        Tooltip(mwsc, "Thickness of the marked lines.")
+        self._wf3d_mark_lw_row = (mwsc, mwent) + tuple(
+            w for w in mwent.master.winfo_children()
+            if isinstance(w, ttk.Button))
+        self.wf3d_surf_ridges.trace_add(
+            "write", lambda *a: self._sync_mark_state())
+        self._sync_mark_state()
         # The drawn shape should match the printed one.
         self.wf3d_surf_fill = tk.BooleanVar(value=True)
         flc = ttk.Checkbutton(td, text="Fill underside",
@@ -18976,15 +19022,44 @@ class App:
             pass
         return step
 
+    def _sync_mark_state(self):
+        """Mark color and Mark width are live only while Mark measured
+        traces is on. The combobox step arrows go with it: they set the
+        value whatever the combobox state is. A disabled entry takes no
+        text, so the width box is refilled when the row comes back."""
+        cb = getattr(self, "_wf3d_mark_cb", None)
+        if cb is None:
+            return
+        on = bool(self._safe_get(self.wf3d_surf_ridges, True))
+        try:
+            cb.configure(state="readonly" if on else "disabled")
+            for w in (tuple(getattr(self, "_wf3d_mark_arrows", ()))
+                      + tuple(getattr(self, "_wf3d_mark_lw_row", ()))):
+                if isinstance(w, tk.Canvas):
+                    w.configure(state="normal" if on else "disabled")
+                    w._draw()
+                else:
+                    w.state(["!disabled"] if on else ["disabled"])
+        except tk.TclError:
+            pass
+        if on:
+            self._sync_slider_entries()
+
     def _surface_marked_ridges(self, shown, ridges, ypos, zlo, zhi,
                                cmap_name, lw, basis=None):
         """Draw every MEASURED trace as a line on the 3D surface.
 
         Most rows of the sheet are interpolation. These lines sit on the
         rows the instrument actually measured, at their own series values,
-        so a reader can tell data from fill. Colour comes from the 3D line
-        color control; 'auto' picks black or white per trace, whichever
-        carries more contrast against the surface colour under it.
+        so a reader can tell data from fill. Colour comes from Mark color:
+        'darker' and 'lighter' shade the trace's own colour by
+        WF3D_MARK_DARK and WF3D_MARK_LIGHT, 'shade' takes the darker one on
+        a light trace and the lighter one on a dark trace, black, white and
+        gray paint every line one colour, and 'auto' (and any unknown
+        value) takes a fixed 3D line color or else picks black or white
+        per trace, whichever carries more contrast against the surface
+        colour under it. The width comes from Mark width and the opacity
+        from the 3D line opacity.
 
         The lines draw at WF3D_RIDGE_Z, above every polygon of the sheet.
         mplot3d depth-sorts Collections against each other and leaves a
@@ -18997,12 +19072,18 @@ class App:
         the high-pressure side reaches 48%."""
         from matplotlib.colors import to_rgb
         fixed = None
-        name = self._safe_get(getattr(self, "wf3d_edge_color", None), "auto")
-        if name and name != "auto":
-            try:
-                fixed = to_rgb(name)
-            except (ValueError, TypeError):
-                fixed = None
+        mark = self._safe_get(getattr(self, "wf3d_mark_color", None), "auto")
+        if mark in ("black", "white", "gray"):
+            fixed = to_rgb(mark)
+        elif mark not in ("shade", "darker", "lighter"):
+            mark = "auto"
+            name = self._safe_get(getattr(self, "wf3d_edge_color", None),
+                                  "auto")
+            if name and name != "auto":
+                try:
+                    fixed = to_rgb(name)
+                except (ValueError, TypeError):
+                    fixed = None
         try:
             alpha = max(0.0, min(1.0, float(self.wf3d_edge_alpha.get())))
         except (ValueError, tk.TclError, AttributeError):
@@ -19010,7 +19091,7 @@ class App:
         if alpha <= 0:
             return
         try:
-            width = max(0.3, float(self.wf3d_lw.get()))
+            width = max(0.3, float(self.wf3d_mark_lw.get()))
         except (ValueError, tk.TclError, AttributeError):
             width = lw
         lift = (zhi - zlo) * 0.004
@@ -19021,7 +19102,17 @@ class App:
             if col is None:
                 s = self._trace_color(r, cmap_name, shown, basis)
                 lum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
-                col = (0.0, 0.0, 0.0) if lum > 0.5 else (1.0, 1.0, 1.0)
+                dark = tuple(c * self.WF3D_MARK_DARK for c in s[:3])
+                light = tuple(c + (1.0 - c) * self.WF3D_MARK_LIGHT
+                              for c in s[:3])
+                if mark == "shade":
+                    col = dark if lum > 0.5 else light
+                elif mark == "darker":
+                    col = dark
+                elif mark == "lighter":
+                    col = light
+                else:
+                    col = (0.0, 0.0, 0.0) if lum > 0.5 else (1.0, 1.0, 1.0)
             # the ridges arrive thinned by export3d.minmax_decimate (or
             # whole, for a figure being written), peaks and dips kept
             xd = np.asarray(x, float)
@@ -25061,6 +25152,8 @@ class App:
             "trace_colors": self.trace_colors,
             "wf_auto_sep": self.wf_auto_sep,
             "wf3d_surf_ridges": self.wf3d_surf_ridges,
+            "wf3d_mark_color": self.wf3d_mark_color,
+            "wf3d_mark_lw": self.wf3d_mark_lw,
             "stl_style": self.stl_style, "stl_plate": self.stl_plate,
             "stl_foot": self.stl_foot, "stl_batch": self.stl_batch,
             "title_xy_pin": self.title_xy_pin,
@@ -25202,6 +25295,9 @@ class App:
 
     def _apply_preset_data(self, data):
         reg = self._preset_registry()
+        if "wf3d_lw" in data and "wf3d_mark_lw" not in data:
+            # saved before Mark width: the marks keep the 3D line width
+            data = dict(data, wf3d_mark_lw=data["wf3d_lw"])
         # stored label fields are taken as stored for the stored mode
         self._labels_hold = getattr(self, "_labels_hold", 0) + 1
         try:

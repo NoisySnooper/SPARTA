@@ -179,7 +179,10 @@ first launch (expected for any unsigned exe): More info, then Run anyway.
   rolls the view; 3D walls and traces paint far to near from every
   angle; Reverse colormap reverses the colorbar; the 3D shape sheet
   takes each trace's own color; 3D shape says when traces share one
-  series value; measured traces end at the sheet's edges; typed axis
+  series value; measured traces end at the sheet's edges; Mark measured
+  traces has its own color and width (black or white for contrast, a
+  darker or lighter shade of each trace's own color, or one fixed
+  color); typed axis
   labels follow their quantity between 2D and 3D; the 3D colorbar stays
   whole on a narrow window; 3D tick labels no longer sit on each other at
   any camera; the printed solid's series axis is linear in the series

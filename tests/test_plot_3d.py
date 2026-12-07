@@ -1495,3 +1495,229 @@ def test_3d_tick_labels_never_sit_on_each_other(a):
         _put(a, held)
         a._redraw_now()
         quiesce(a)
+
+
+# ------------------------------------------------------------ mark color ---
+def test_mark_color_is_registered_and_lists_its_choices(a):
+    assert "wf3d_mark_color" in a._preset_registry()
+    assert a._defaults["wf3d_mark_color"] == "auto"
+    assert a.wf3d_mark_color.get() == "auto"
+    assert tuple(a._wf3d_mark_cb.cget("values")) == a.WF3D_MARK_COLORS
+
+
+def test_mark_color_follows_the_mark_checkbox(a):
+    held = a.wf3d_surf_ridges.get()
+    try:
+        a.wf3d_surf_ridges.set(False)
+        assert str(a._wf3d_mark_cb.cget("state")) == "disabled"
+        for b in a._wf3d_mark_arrows:
+            assert b.instate(["disabled"])
+        a.wf3d_surf_ridges.set(True)
+        assert str(a._wf3d_mark_cb.cget("state")) == "readonly"
+        for b in a._wf3d_mark_arrows:
+            assert not b.instate(["disabled"])
+    finally:
+        a.wf3d_surf_ridges.set(held)
+        quiesce(a)
+
+
+def _marked_colours(a, monkeypatch):
+    """Draw 3D shape once; return ({y: drawn rgb}, {y: trace rgb})."""
+    from matplotlib.colors import to_rgb
+    seen = {}
+    orig = a._surface_marked_ridges
+
+    def spy(shown, ridges, ypos, zlo, zhi, cmap_name, lw, basis=None):
+        seen.update(shown=shown, ypos=list(ypos), cmap=cmap_name,
+                    basis=basis)
+        return orig(shown, ridges, ypos, zlo, zhi, cmap_name, lw, basis)
+
+    monkeypatch.setattr(a, "_surface_marked_ridges", spy)
+    try:
+        a._redraw_now()
+        quiesce(a)
+    finally:
+        monkeypatch.undo()
+    assert seen, "3D shape did not mark the traces"
+    want = {}
+    for r, y in zip(seen["shown"], seen["ypos"]):
+        s = a._trace_color(r, seen["cmap"], seen["shown"], seen["basis"])
+        want[round(float(y), 9)] = tuple(float(c) for c in s[:3])
+    got = {}
+    for ln in a.ax.lines:
+        if ln.get_zorder() != a.WF3D_RIDGE_Z:
+            continue
+        y = round(float(np.asarray(ln.get_data_3d()[1], float)[0]), 9)
+        got.setdefault(y, []).append(to_rgb(ln.get_color()))
+    assert set(got) == set(want)
+    return got, want
+
+
+def _close(c1, c2):
+    return all(abs(p - q) <= 1e-6 for p, q in zip(c1, c2))
+
+
+def test_mark_color_paints_each_choice(a, monkeypatch):
+    from matplotlib.colors import to_rgb
+    _load_series(a, (1.0, 2.0, 3.0, 4.0, 5.0))
+    for r in a.results:
+        a.trace_vars[r["label"]].set(True)
+    held = _hold(a, ("wf_mode", "wf3d_surf_ridges", "wf3d_mark_color",
+                     "wf3d_edge_color", "cmap"))
+    try:
+        a.cmap.set("viridis")
+        a.wf_mode.set("3D shape")
+        a.wf3d_surf_ridges.set(True)
+        a.wf3d_edge_color.set("auto")
+        D, L = a.WF3D_MARK_DARK, a.WF3D_MARK_LIGHT
+
+        def lum(s):
+            return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
+
+        def dk(s):
+            return tuple(c * D for c in s)
+
+        def lt(s):
+            return tuple(c + (1.0 - c) * L for c in s)
+
+        def bw(s):
+            return (0.0, 0.0, 0.0) if lum(s) > 0.5 else (1.0, 1.0, 1.0)
+
+        rule = {"auto": bw,
+                "shade": lambda s: dk(s) if lum(s) > 0.5 else lt(s),
+                "darker": dk,
+                "lighter": lt,
+                "black": lambda s: to_rgb("black"),
+                "white": lambda s: to_rgb("white"),
+                "gray": lambda s: to_rgb("gray")}
+        assert set(rule) == set(a.WF3D_MARK_COLORS)
+        for opt in a.WF3D_MARK_COLORS:
+            a.wf3d_mark_color.set(opt)
+            got, want = _marked_colours(a, monkeypatch)
+            for y, cols in got.items():
+                for c in cols:
+                    assert _close(c, rule[opt](want[y])), (opt, c, want[y])
+            if opt == "shade":
+                # traces on both sides of the luminance split, so both
+                # branches of 'shade' were drawn and checked
+                ls = [lum(s) for s in want.values()]
+                assert min(ls) <= 0.5 < max(ls), ls
+            if opt == "auto":
+                auto_got = got
+
+        # an unknown value draws exactly what 'auto' draws
+        a.wf3d_mark_color.set("trace")
+        got, _ = _marked_colours(a, monkeypatch)
+        assert got == auto_got
+
+        # 'auto' still yields to a fixed 3D line color
+        a.wf3d_mark_color.set("auto")
+        a.wf3d_edge_color.set("red")
+        got, _ = _marked_colours(a, monkeypatch)
+        for cols in got.values():
+            for c in cols:
+                assert _close(c, to_rgb("red"))
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+# ------------------------------------------------------------ mark width ---
+def test_mark_width_is_registered_and_defaults_to_one(a):
+    assert "wf3d_mark_lw" in a._preset_registry()
+    assert a._defaults["wf3d_mark_lw"] == 1.0
+    assert a.wf3d_mark_lw.get() == 1.0
+
+
+def test_mark_width_row_follows_the_mark_checkbox(a):
+    sc, ent = a._wf3d_mark_lw_row[:2]
+    btns = a._wf3d_mark_lw_row[2:]
+    assert btns, "the reset button is part of the row"
+    held = (a.wf3d_surf_ridges.get(), a.wf3d_mark_lw.get())
+    try:
+        a.wf3d_surf_ridges.set(False)
+        assert str(sc.cget("state")) == "disabled"
+        assert ent.instate(["disabled"])
+        for b in btns:
+            assert b.instate(["disabled"])
+        # a click on the disabled scale leaves the value alone
+        a.wf3d_mark_lw.set(1.5)
+        ev = type("E", (), {"x": 1})()
+        sc._jump(ev)
+        assert a.wf3d_mark_lw.get() == 1.5
+        a.wf3d_surf_ridges.set(True)
+        assert str(sc.cget("state")) == "normal"
+        assert not ent.instate(["disabled"])
+        for b in btns:
+            assert not b.instate(["disabled"])
+        assert ent.get() == "1.50"
+    finally:
+        a.wf3d_surf_ridges.set(held[0])
+        a.wf3d_mark_lw.set(held[1])
+        quiesce(a)
+
+
+def _marked_widths(a, monkeypatch):
+    """Draw 3D shape once; return ({y: [drawn widths]}, {y: trace})."""
+    seen = {}
+    orig = a._surface_marked_ridges
+
+    def spy(shown, ridges, ypos, *rest):
+        seen.update(shown=shown, ypos=list(ypos))
+        return orig(shown, ridges, ypos, *rest)
+
+    monkeypatch.setattr(a, "_surface_marked_ridges", spy)
+    try:
+        a._redraw_now()
+        quiesce(a)
+    finally:
+        monkeypatch.undo()
+    assert seen, "3D shape did not mark the traces"
+    traces = {round(float(y), 9): r
+              for r, y in zip(seen["shown"], seen["ypos"])}
+    got = {}
+    for ln in a.ax.lines:
+        if ln.get_zorder() != a.WF3D_RIDGE_Z:
+            continue
+        y = round(float(np.asarray(ln.get_data_3d()[1], float)[0]), 9)
+        got.setdefault(y, []).append(float(ln.get_linewidth()))
+    assert set(got) == set(traces)
+    return got, traces
+
+
+def test_mark_width_sets_the_marked_lines_alone(a, monkeypatch):
+    _load_series(a, (1.0, 2.0, 3.0))
+    for r in a.results:
+        a.trace_vars[r["label"]].set(True)
+    held = _hold(a, ("wf_mode", "wf3d_surf_ridges", "wf3d_mark_lw",
+                     "wf3d_lw"))
+    try:
+        a.wf_mode.set("3D shape")
+        a.wf3d_surf_ridges.set(True)
+        a.wf3d_mark_lw.set(2.5)
+        got, traces = _marked_widths(a, monkeypatch)
+        for y, ws in got.items():
+            want = float(a._trace_line_kw(traces[y], 2.5)["lw"])
+            for w in ws:
+                assert abs(w - want) <= 1e-9, (w, want)
+        a.wf3d_lw.set(3.0)
+        again, _ = _marked_widths(a, monkeypatch)
+        assert again == got
+    finally:
+        _put(a, held)
+        a._redraw_now()
+        quiesce(a)
+
+
+def test_an_old_preset_gives_the_marks_its_3d_line_width(a):
+    held = (a.wf3d_lw.get(), a.wf3d_mark_lw.get())
+    try:
+        a._apply_preset_data({"wf3d_lw": 2.0})
+        assert a.wf3d_mark_lw.get() == 2.0
+        a._apply_preset_data({"wf3d_lw": 2.0, "wf3d_mark_lw": 0.8})
+        assert a.wf3d_mark_lw.get() == 0.8
+    finally:
+        a.wf3d_lw.set(held[0])
+        a.wf3d_mark_lw.set(held[1])
+        quiesce(a)
