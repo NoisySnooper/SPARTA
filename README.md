@@ -1,65 +1,50 @@
 # SPARTA
 
-*SPectroscopic Absorption, Real Time Analysis*: reduction and
-publication-quality plots of visible and near-IR optical-absorption spectra
-from diamond-anvil-cell experiments. Developed for NSLS-II beamline 22-IR-1
-(formerly SQUISHE, originally the Beamline DAC Data Tool).
+*SPectroscopic Absorption, Real Time Analysis*: a desktop program that
+reduces visible and near-IR absorption spectra from diamond-anvil-cell
+experiments and makes publication-quality plots. Built for users of NSLS-II
+beamline 22-IR-1. Formerly SQUISHE.
 
-![SPARTA: the 3D shape surface of the bundled demo series, with the measured traces marked on the sheet](docs/screenshot.png)
+![SPARTA: the 3D shape surface of the bundled demo series, with the measured traces marked](docs/screenshot.png)
 
 ## What it does
 
-- Reads raw spectrometer segments, joins the grating segments of each
-  measurement, and computes `A = -log10[(Sample - Dark) / (Background - Dark)]`.
-  A Run writes one absorbance CSV per point, with a JSON provenance sidecar
-  (version, parameters, timestamps, file hashes).
-- Reads the classic `vis_{DAC}_{Sample}[_{P}][_bg|_s][_C|_D][_n][.{seq}]`
-  names with no setup. Any other naming scheme is taught from one example
-  file in the Name format editor, which validates the whole folder live and
-  saves the result as a profile. Segment numbering (separator, digits or
-  letters, missing-suffix policy) is configurable, and single-cell folders
-  can set a default DAC and sample.
-- Removes diamond-anvil interference fringes: FFT-notch cleaning with a
-  Fisher g-test acceptance gate, from Matthew R. Diamond's fringe analysis.
-  The Fringe workbench measures the fringes and solves for sample thickness
-  and refractive index. The lab's 5-step Savitzky-Golay smoothing is built in.
-- Plots overlay, inspect-one-trace, thickness, 2D stacked, 3D ridge and a
-  continuous 3D shape surface. The 3D surface exports as a watertight STL.
-- Compares every trace with a reference (difference or ratio), shades the
-  wavelengths where the absorbance cannot be trusted, and draws the spread
-  of repeated scans.
-- Fits Gaussian, Lorentzian or pseudo-Voigt bands with a baseline and
-  1-sigma uncertainties, one trace or a whole pressure series (Tools >
-  Band fit, Ctrl+B). Turns a ruby, Sm:YAG, Sm:SrB4O7 or diamond Raman
-  reading into a pressure on published scales, with two ruby
-  temperature corrections (Tools > Pressure calculator, Ctrl+P), and a
-  type S, R or B thermocouple voltage into a temperature that can fill
-  the ruby temperature (Tools > Thermocouple converter).
-- Keeps a plain-text notes file, `SPARTA_notes.txt`, in each run's output
-  folder: a short template, your notes, and a run record every Run
-  rewrites.
-- A command line (`python cli.py reduce|export|figure`) reduces a folder,
-  writes the CSVs or saves a figure without opening a window.
-- Journal presets (Nature, Science, RSI/AIP, APS, Elsevier) set the column
-  width and house style in one pick, with a preview at the export size.
-- Multi-tab sessions, each with its own data, folders, settings and undo
-  history; a raw data table with copy as TSV and open in Excel; user
-  formulas checked against a whitelist; a theme set with the bundled Jost
-  typeface and an adjustable text size.
+- **Reduce**: joins the grating segments of each measurement and computes
+  `A = -log10[(Sample - Dark) / (Background - Dark)]`. A Run writes one
+  CSV per point with a JSON provenance sidecar.
+- **Naming**: reads classic 22-IR-1 names
+  (`vis_{DAC}_{Sample}[_{P}][_bg|_s][_C|_D][_n][.{seq}]`) with no setup.
+  Any other scheme is taught from one example file in the Name format
+  editor.
+- **Fringes**: FFT-notch cleaning from Matthew R. Diamond's fringe
+  analysis. The Fringe workbench solves for sample thickness and
+  refractive index. The lab's 5-step smoothing is built in.
+- **Plots**: overlay, inspect one trace, thickness, 2D stacked, 3D ridge
+  and 3D shape. The 3D shape surface exports as a watertight STL.
+- **Analysis**: Data > Compare & quality compares every trace with a
+  reference, shades unreliable regions and shows the repeat spread.
+  Tools > Band fit (Ctrl+B) fits bands. Tools > Pressure calculator
+  (Ctrl+P) reads ruby, Sm:YAG, Sm:SrB4O7 or diamond Raman. Tools >
+  Thermocouple converter turns a type S, R or B voltage into a temperature.
+- **Export**: journal presets (Nature, Science, RSI/AIP, APS, Elsevier);
+  PNG, PDF, SVG, EPS or TIFF figures; CSVs from the Export dialog (Ctrl+E);
+  `python cli.py reduce|export|figure` does the same with no window.
+- **Workspace**: multi-tab sessions, each with its own data, settings and
+  undo history; folder notes in `SPARTA_notes.txt`; themes, including High
+  Contrast and Colorblind Safe; adjustable text size.
 
 ## Download (no Python needed)
 
-Most people want **SPARTA_v1.5.0_signed-runtime.zip** from the
+Most people want **SPARTA_v1.5.1_signed-runtime.zip** from the
 [Releases page](https://github.com/NoisySnooper/SPARTA/releases/latest):
-unzip it anywhere and double-click `SPARTA.exe`. There is no installer, no
-administrator rights are needed, and nothing is written to the registry.
-Windows 10 / 11, 64-bit.
+unzip it anywhere and double-click `SPARTA.exe`. No installer, no
+administrator rights, nothing written to the registry. Windows 10 / 11,
+64-bit.
 
-**SPARTA_v1.5.0_win7.zip** is the same program on CPython 3.8.10, for offline
-Windows 7 SP1 x64 beamline machines that cannot be upgraded.
-
-The source route below (`python app.py`, or `run.bat`) stays for developers.
-macOS runs from source: see [README_MAC.md](README_MAC.md).
+**SPARTA_v1.5.1_win7.zip** is the same program on CPython 3.8.10, for
+offline Windows 7 SP1 x64 beamline machines that cannot be upgraded. Both
+zips are also in the repository root. macOS runs from source: see
+[README_MAC.md](README_MAC.md).
 
 ## Quick start
 
@@ -88,9 +73,9 @@ The same text is the program's Quick start view and
 
 - **In the program**: the Guide / notes box in the left panel. Its View
   dropdown holds the quick start, one view per topic, the panel guide and
-  the keyboard shortcuts. F1 lists the shortcuts; hover any control for a
-  tip. Settings > Tutorial starts a guided tour.
-- **Guide sources**: `docs/guide_content/` (plain text, one file per view).
+  the shortcuts. Hover any control for a tip. Settings > Tutorial, or
+  Settings > About > 'Welcome & tour...', starts the guided tour.
+- **Guide sources**: `docs/guide_content/`, plain text, one file per view.
 - **Release notes**: the [Releases page](https://github.com/NoisySnooper/SPARTA/releases).
 
 ## Run from source
@@ -100,10 +85,10 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Or double-click `run.bat`. Windows 10/11; the bundled Jost typeface loads
-privately at startup (no font installation).
+Or double-click `run.bat`. The bundled Jost typeface loads privately at
+startup, no font installation.
 
-## Build a standalone .exe (no Python needed on the target PC)
+## Build
 
 ```
 python -m venv build-env
@@ -112,129 +97,63 @@ pip install -r requirements.txt
 pyinstaller beamline_tool.spec
 ```
 
-The result is a self-contained folder at `dist\SPARTA\`. Ship the whole
-folder. A onedir build starts faster than a single packed .exe and is less
-likely to be flagged by antivirus or SmartScreen. If SmartScreen warns on
-first launch (expected for any unsigned exe): More info, then Run anyway.
+This writes a self-contained folder, `dist\SPARTA\`; ship the whole folder.
+The release zips are made with `python tools/make_release.py <version>
+--build`, which copies the current sources into two portable runtimes
+(CPython 3.13 and 3.8.10) that are not in the repository.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
 | `app.py` | GUI, plotting, all controls |
-| `engine.py` | parse / concatenate / absorbance / naming profiles / CSV + provenance |
-| `formulas.py` | the formula registry and its whitelist evaluator |
-| `fringe_apply.py` | the one defringe entry point: clean a channel from a recipe, build the notch columns |
-| `fringe_*.py` | the vendored fringe core: optics, detection, notches, fits, stack, multiscale variance, materials + EOS |
-| `fringe_panel.py` | the Fringe workbench: FFT view, cards, solve, series |
-| `fringe_popout.py` | the pop-out replica of the original window |
-| `export3d.py` | surface grid, relief shading, watertight binary STL |
-| `bandfit.py` | band fitting: Gaussian, Lorentzian, pseudo-Voigt, baseline, uncertainties, series |
-| `bandfit_panel.py` | the Band fit window |
-| `pressure.py` | pressure gauges, scales and the ruby thermal corrections |
-| `pressure_dialog.py` | the Pressure calculator window |
-| `thermocouple.py` | thermocouple voltage to temperature: NIST ITS-90 inverse polynomials for types S, R, B, cold-junction correction |
-| `thermocouple_dialog.py` | the Thermocouple converter window |
-| `specops.py` | reference difference and ratio, validity mask, repeat statistics |
-| `plotfast.py` | fast-redraw helpers: thinned drag frames, blit layer, legend placement |
-| `notes_store.py` | the folder notes file, `SPARTA_notes.txt` |
-| `cli.py` | the command line: reduce, export, figure |
-| `splash.py` | the start-up card |
-| `guide_tour.py` | the guided tour, the welcome card, the guide loader, the quick start and panel guide texts |
-| `quickstart_pdf_build.py` | writes docs/QUICKSTART.pdf and this README's Quick start from one text |
-| `ui_prefs.py` | App font, section order, Quick Access pins |
-| `smoothing.py` | 5-step smoothing pipeline |
-| `colormaps.py` | Crameri + matplotlib colormaps |
-| `decomp.py` | known decompression-pressure sets |
-| `demo_data/` | the bundled synthetic dataset the tour runs on |
-| `docs/guide_content/` | the Guide panel's views |
-| `fonts/` | Jost and OpenDyslexic typefaces (OFL licenses included) |
-| `tests/` | pytest suite (parser, engine, sessions, plotting, fringe, UI) |
-| `beamline_tool.spec`, `version_info.txt` | PyInstaller build config |
+| `engine.py`, `formulas.py` | parse, join, absorbance, naming profiles, CSV + provenance; the formula registry and its whitelist evaluator |
+| `fringe_*.py` | fringe core vendored from Matthew R. Diamond; `fringe_apply.py` is the one defringe entry point, `fringe_panel.py` and `fringe_popout.py` the workbench and its pop-out |
+| `smoothing.py`, `specops.py` | 5-step smoothing; reference compare, validity mask, repeat statistics |
+| `bandfit.py`, `bandfit_panel.py` | band fitting and the Band fit window |
+| `pressure.py`, `pressure_dialog.py` | pressure gauges, scales, ruby thermal corrections, and the calculator window |
+| `thermocouple.py`, `thermocouple_dialog.py` | types S, R, B (NIST ITS-90), cold-junction correction, and the converter window |
+| `export3d.py` | 3D surface grid, relief shading, watertight binary STL |
+| `plotfast.py`, `colormaps.py`, `decomp.py` | fast-redraw helpers; Crameri + matplotlib colormaps; known decompression-pressure sets |
+| `cli.py`, `notes_store.py` | the command line; the folder notes file |
+| `guide_tour.py`, `splash.py`, `ui_prefs.py` | guided tour, welcome card, guide texts; start-up card; App font, section order, Quick Access pins |
+| `quickstart_pdf_build.py`, `make_demo_data.py` | writes docs/QUICKSTART.pdf and the Quick start above; builds `demo_data/` |
+| `demo_data/`, `docs/guide_content/`, `fonts/` | demo dataset; Guide views; Jost and OpenDyslexic typefaces |
+| `tests/` | pytest suite |
+| `beamline_tool.spec`, `version_info.txt`, `tools/make_release.py` | PyInstaller config; release zip builder |
 
 ## Changelog
 
-- **v1.5.1**: band fitting (Tools > Band fit, Ctrl+B) and a pressure
-  calculator (Tools > Pressure calculator, Ctrl+P) for ruby, Sm:YAG,
-  Sm:SrB4O7 and diamond Raman gauges with a second ruby temperature
-  method (Rekhi et al. 1999, as GSECARS applies it); a thermocouple
-  converter (Tools > Thermocouple converter) for types S, R and B that
-  can fill the ruby temperature; recent runs open with one click, from
-  the run's output folder; Compare and quality:
-  difference and ratio to a reference, unreliable-region shading, the
-  repeat spread band; optional analysis columns in the Export dialog; a
-  command line (`cli.py reduce|export|figure`); folder notes with a run
-  record, copied by exports; a Simple view switch and a "?" on every
-  section header (one per Fringe section, its math window linking to
-  the guide); even row spacing in the Fringe cards; dialogs sized to
-  their content; Trace colors opens fully and scrolls; FFT Y-axis range
-  shows its buttons; a skipped-files banner in place of the warning box;
-  faster slider drags, wheel and pan; a start-up card; minor ticks show on
-  dark themes; the 3D key follows Location 'best' as the camera turns;
-  typed X and Y limits cut the 3D ridge and 3D shape scenes to the box;
-  3D detail keeps peaks and dips when it drops points, and saved 3D
-  figures draw every point; a saved 3D figure no longer depends on the
-  window size, and its key sits whole and in one place in every format;
-  the 3D box frame follows every camera move; a mouse orbit no longer
-  rolls the view; 3D walls and traces paint far to near from every
-  angle; Reverse colormap reverses the colorbar; the 3D shape sheet
-  takes each trace's own color; 3D shape says when traces share one
-  series value; measured traces end at the sheet's edges; Mark measured
-  traces has its own color and width (black or white for contrast, a
-  darker or lighter shade of each trace's own color, or one fixed
-  color); typed axis
-  labels follow their quantity between 2D and 3D; the 3D colorbar stays
-  whole on a narrow window; 3D tick labels no longer sit on each other at
-  any camera; the printed solid's series axis is linear in the series
-  value;
-  the settings file is now `.sparta_settings.json`, copied once from the
-  old name.
-- **v1.5.0**: one defringe pipeline, from Matthew R. Diamond's program, for
-  the plot, a Run, every export and the thickness read; a channel with no
-  detected fringe stays raw; one CSV per trace, its columns ticked in
-  Export > Data files; the Export dialog (Ctrl+E) with an export-only crop;
-  failures inside a control are logged; the guide rewritten to one technical
-  register.
-- **v1.4.10**: fringe peak fitting reworked to the reference behavior;
-  per-trace workbench notches applied to the plot, a Run and every export;
-  sessions store per-point state; low-pass Edge shape; accuracy fixes;
-  about 2x faster startup.
-- **v1.4.9**: the Fringe workbench, vendored from Matthew R. Diamond's
-  `defringe_dac.py` with permission; 3D shape surface and STL export;
-  thickness mode with the `ln(10)*A/t` and `A/t` builtins; decompression
-  trace controls; guided tour and bundled demo data; Settings panel with an
-  App font system.
-- **v1.4.8**: SPARTA rebrand; a generic series variable (pressure,
-  temperature, dose, time, custom); user formulas; auto-rescan.
-- **v1.4.7**: full control of grating-segment numbering in custom name
-  formats; Teach-by-example decomposition; default DAC and sample.
-- **v1.4.6**: deep export control; live legend, title and colorbar
-  placement; High Contrast and Colorblind Safe themes; 3D journal presets.
-- **v1.4.5**: named theme set; data-integrity hardening.
-- **v1.4.4**: direct trace labels; "3 axes" box frame.
-- **v1.4.3**: clickable plot; filename-grammar auto-guess; per-point
-  quality flags; Rescan; smoothing defaults retuned for 22-IR-1.
-- **v1.4**: multi-tab sessions; flexible filename ingestion; raw data
-  table; journal presets; provenance sidecars.
-- **v1.3**: reference-guide planes, log-Z ridge, locked trace colors.
-- **v1.2**: FFT-notch defringe (contributed by
-  [Matthew Diamond](https://github.com/matthewrdiamond)); 3D ridge stretch,
-  camera presets, projections.
-- **v1.1**: per-item text sizes, colorbar customization, performance mode.
+- **v1.5.1**
+  - New: band fitting (Ctrl+B); a pressure calculator (Ctrl+P); a
+    thermocouple converter; Compare & quality (reference, unreliable
+    regions, repeat spread); a command line; folder notes with a run record.
+  - Improved: Simple view and a "?" on each section; faster slider drags,
+    zoom and pan; a start-up card; dialogs sized to their content; Mark
+    color and Mark width for the measured traces in 3D shape.
+  - Fixed: 3D limits, paint order, colorbar and tick labels; a saved 3D
+    figure no longer depends on the window size.
+  - The settings file is now `.sparta_settings.json`, copied once from the
+    old name.
+  - Full notes: the [Releases page](https://github.com/NoisySnooper/SPARTA/releases).
+- **v1.5.0**: one defringe pipeline for the plot, a Run and every export;
+  one CSV per trace; the Export dialog (Ctrl+E).
+- **v1.4.10**: fringe peak fitting matches the reference program; per-trace
+  notches everywhere; about 2x faster startup.
+- **v1.4.9**: the Fringe workbench; 3D shape and STL export; thickness
+  mode; guided tour and demo data.
+- **v1.4.8**: SPARTA rebrand; generic series variable; user formulas.
+- **Earlier** (v1.1 to v1.4.7): multi-tab sessions, journal presets,
+  themes, provenance sidecars, 3D ridge, FFT-notch defringe.
 
 ## Credits
 
-- Written by Nhan Ta, Dr. Lee's Lab, NSLS-II 22-IR-1.
-- The fringe-analysis core is Matthew R. Diamond's `defringe_dac.py`,
-  vendored with his permission (MIT) and refactored pandas-free; the
-  workbench follows his own routine:
+- Written by Nhan Ta in Dr. Kanani K. M. Lee's lab for NSLS-II 22-IR-1.
+- The fringe-analysis core and the FFT-notch method are Matthew R.
+  Diamond's, vendored with his permission (MIT):
   [github.com/matthewrdiamond/DAC-Absorption-Fringe-Analysis](https://github.com/matthewrdiamond/DAC-Absorption-Fringe-Analysis)
-- The FFT-notch defringe method contributed by
-  [Matthew Diamond](https://github.com/matthewrdiamond).
-- Developed in Dr. Kanani K. M. Lee's lab for NSLS-II beamline 22-IR-1.
 
 ## License
 
-[MIT](LICENSE). The bundled Jost and OpenDyslexic typefaces are licensed
-separately under the SIL Open Font License 1.1 (`fonts/OFL.txt`,
-`fonts/OFL-OpenDyslexic.txt`).
+[MIT](LICENSE). The bundled Jost and OpenDyslexic typefaces are under the
+SIL Open Font License 1.1 (`fonts/OFL.txt`, `fonts/OFL-OpenDyslexic.txt`).

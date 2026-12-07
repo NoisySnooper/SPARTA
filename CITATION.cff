@@ -13,6 +13,7 @@ authors:
   - given-names: Nhan
     family-names: Ta
 version: "1.5.1"
+date-released: "2026-12-07"
 license: MIT
 repository-code: "https://github.com/NoisySnooper/SPARTA"
 url: "https://github.com/NoisySnooper/SPARTA"
