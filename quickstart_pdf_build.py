@@ -17,7 +17,7 @@ this script.
 Usage:
     python quickstart_pdf_build.py            build the PDF, sync README
     python quickstart_pdf_build.py --check    exit 1 if either has drifted
-    python quickstart_pdf_build.py --version v1.5.1 --out somewhere.pdf
+    python quickstart_pdf_build.py --version v1.5.2 --out somewhere.pdf
 
 matplotlib PdfPages only: no dependency the program does not already
 have.  Python 3.8 compatible.
@@ -104,7 +104,7 @@ def parse(text=None):
     return title, items
 
 
-def app_version(default="v1.5.1"):
+def app_version(default="v1.5.2"):
     """APP_VERSION out of app.py, so the page cannot drift from the build."""
     try:
         with open(os.path.join(ROOT, "app.py"), "r", encoding="utf-8",

@@ -150,11 +150,13 @@ import plotfast
 import specops
 import notes_store
 
+_SVTTK_ERROR = None             # why sv_ttk did not import, for the log
 try:
     import sv_ttk            # modern Win11-style theme + dark mode (optional)
     _HAVE_SVTTK = True
-except Exception:
+except Exception as _sv_err:
     _HAVE_SVTTK = False
+    _SVTTK_ERROR = _sv_err
 
 # c keys: how close a listed decompression value must come to a
 # loaded one to be the same point. 0.05 is half the smallest gap
@@ -271,7 +273,7 @@ XVAR_PRESETS = [("Pressure (GPa)", "Pressure", "GPa"),
 JOURNAL_ALIASES = {"square (5 in)": "Square (5 in)",
                    "wide (10 x 4 in)": "Wide (10 x 4 in)"}
 
-APP_VERSION = "v1.5.1"
+APP_VERSION = "v1.5.2"
 APP_CODENAME = "Olivine"
 
 # The one list of data files SPARTA writes, in the order they are
@@ -1432,6 +1434,318 @@ THEME_FUNCTIONAL = 6
 THEME_DIVIDER = "\u2500" * 12
 
 
+# ---- the built-in look ------------------------------------------------------
+# When sv_ttk cannot load (or its set_theme fails) the program draws its
+# widgets with Tk's own clam theme, coloured here from the active palette.
+# The two functions below are pure (no Tk), so the contrast floors can be
+# checked for every theme without a window:
+#   buttons: border >= 3.0:1 on the panel, a face distinct from the panel,
+#            text >= 4.5:1 on its face in every state, disabled text >= 3.0:1
+#   tabs:    the panel ground, text >= 4.5:1, selected tab boxed + ac3 text
+#   fields, check boxes, scroll bars: borders / thumbs >= 3.0:1
+# High Contrast draws every border in the full text colour and never dims
+# text (the rule _muted_fg and _hairline already follow).
+
+def _hx_rgb(c):
+    """'#rrggbb' / '#rgb' / 'white' / 'black' -> (r, g, b) ints."""
+    c = str(c).strip().lower()
+    c = {"white": "#ffffff", "black": "#000000"}.get(c, c)
+    if len(c) == 4 and c[0] == "#":
+        c = "#" + "".join(ch * 2 for ch in c[1:])
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _hx_mix(c1, c2, f):
+    """c1 moved a fraction f of the way to c2, as '#rrggbb'."""
+    a, b = _hx_rgb(c1), _hx_rgb(c2)
+    return "#%02x%02x%02x" % tuple(
+        max(0, min(255, int(round(x + (y - x) * f)))) for x, y in zip(a, b))
+
+
+def _wcag(c1, c2):
+    """WCAG 2 contrast ratio of two colours (1.0 - 21.0)."""
+    def lum(c):
+        out = []
+        for u in _hx_rgb(c):
+            u = u / 255.0
+            out.append(u / 12.92 if u <= 0.03928
+                       else ((u + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+    a, b = lum(c1), lum(c2)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def _hx_toward(base, target, grounds, floor, step=0.04):
+    """The first blend of `base` toward `target` that reads at `floor`
+    against every colour in `grounds`; `target` itself if none does."""
+    f = 0.0
+    while f < 1.0 + 1e-9:
+        c = _hx_mix(base, target, min(1.0, f))
+        if min(_wcag(c, g) for g in grounds) >= floor:
+            return c
+        f += step
+    return _hx_mix(base, target, 1.0)
+
+
+def _hx_ink(ground, prefer, floor=4.5):
+    """`prefer` when it reads at `floor` on `ground`, else whichever of
+    white and black reads better (one of them always clears 4.5:1)."""
+    if _wcag(prefer, ground) >= floor:
+        return _hx_mix(prefer, prefer, 0)
+    return max(("#ffffff", "#000000"), key=lambda c: _wcag(c, ground))
+
+
+def fallback_look(bg, fg, field, brand, hc=False):
+    """Every colour of the built-in look for one theme.
+
+    bg / fg / field: the panel ground, text and entry ground of the theme
+    (App._theme_palette); brand: the triad dict of App._brand (ac1, ac3
+    and hov are used); hc: the High Contrast theme. Returns a flat dict of
+    '#rrggbb' strings that `fallback_styles` turns into ttk settings."""
+    bg, fg, field = (_hx_mix(c, c, 0) for c in (bg, fg, field))
+    ac1 = _hx_mix(brand["ac1"], brand["ac1"], 0)
+    ac3 = _hx_mix(brand["ac3"], brand["ac3"], 0)
+    hov = _hx_mix(brand.get("hov", ac1), brand.get("hov", ac1), 0)
+    c = {"bg": bg, "fg": fg, "field": field}
+    hair = fg if hc else _hx_mix(bg, fg, 0.32)
+    c["hair"] = hair
+    # button face: the entry ground where it already stands off the panel
+    # (white keys on the light papers, the lifted field on dark grounds),
+    # else the panel pulled toward the text until it does
+    face = field if _wcag(field, bg) >= 1.10 else bg
+    face = _hx_toward(face, fg, (bg,), 1.10, 0.02)
+    c["face"] = face
+    c["border"] = fg if hc else _hx_toward(hair, fg, (bg, face), 3.0)
+    c["text"] = _hx_ink(face, fg)
+    c["hover"] = _hx_mix(face, fg, 0.18 if hc else 0.10)
+    c["pressed"] = _hx_mix(face, fg, 0.30 if hc else 0.20)
+    c["text_hover"] = _hx_ink(c["hover"], fg)
+    c["text_pressed"] = _hx_ink(c["pressed"], fg)
+    # disabled: no face (the panel shows through), quieter border and
+    # text, but the text still reads at 3:1
+    c["dis_face"] = bg
+    c["dis_border"] = hair
+    c["dis_text"] = fg if hc else _hx_toward(_hx_mix(fg, bg, 0.5), fg,
+                                              (bg,), 3.0)
+    c["focus"] = _hx_toward(ac1, fg, (face,), 3.0)
+    # Accent: the primary accent as the face, text picked to read on it
+    r, g, b = (u / 255.0 for u in _hx_rgb(ac1))
+    auto = "#101010" if (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.55 \
+        else "#f0f0f0"
+    c["acc"] = ac1
+    c["acc_text"] = _hx_ink(ac1, auto)
+    c["acc_hover"] = hov
+    c["acc_text_hover"] = _hx_ink(hov, c["acc_text"])
+    c["acc_pressed"] = _hx_mix(ac1, "#000000", 0.30)
+    c["acc_text_pressed"] = _hx_ink(c["acc_pressed"], c["acc_text"])
+    c["acc_border"] = ac1 if _wcag(ac1, bg) >= 3.0 else c["border"]
+    # the right-panel tabs: the panel ground, never a stock gray; the
+    # selected tab is boxed (face + border) as well as coloured ac3
+    c["tab_bg"] = bg
+    c["tab_text"] = _hx_ink(bg, fg)
+    c["tab_hover"] = _hx_mix(bg, fg, 0.06)
+    c["tab_sel_bg"] = face
+    c["tab_sel_border"] = c["border"]
+    c["tab_sel_text"] = ac3
+    # entry / combobox / spinbox fields
+    c["fld_text"] = _hx_ink(field, fg)
+    c["fld_border"] = fg if hc else _hx_toward(hair, fg, (bg, field), 3.0)
+    c["fld_focus"] = _hx_toward(ac1, fg, (bg, field), 3.0)
+    c["arrow_hover"] = _hx_mix(field, fg, 0.18 if hc else 0.10)
+    c["arrow"] = _hx_ink(c["arrow_hover"], fg)
+    # check boxes and radio buttons
+    c["ind_bg"] = field
+    c["ind_border"] = c["fld_border"]
+    c["ind_hover"] = _hx_mix(field, fg, 0.18 if hc else 0.10)
+    c["ind_on"] = ac1
+    c["ind_mark"] = _hx_ink(ac1, c["acc_text"])
+    c["ind_on_border"] = c["fld_border"]
+    # scroll bars, scales, progress bars
+    c["trough"] = bg if hc else _hx_mix(bg, fg, 0.06)
+    c["thumb"] = fg if hc else _hx_toward(_hx_mix(c["trough"], fg, 0.30),
+                                          fg, (c["trough"],), 3.0)
+    c["thumb_hover"] = ac3 if hc else _hx_mix(c["thumb"], fg, 0.30)
+    c["thumb_arrow"] = _hx_ink(c["thumb"], bg)
+    # an unfocused text selection
+    c["sel_dim"] = c["border"]
+    c["sel_dim_text"] = _hx_ink(c["border"], bg)
+    c["sel"] = ac1
+    c["sel_text"] = c["ind_mark"]
+    return c
+
+
+def fallback_styles(c):
+    """(style, configure options, state maps) for the built-in look, from
+    a `fallback_look` dict. Fonts and the tab padding stay with the code
+    that sizes them (_apply_style_fonts, _fit_tab_padding); the field
+    grounds and text with _pin_field_styles, which writes the same values
+    on both looks."""
+    bg, fg, face, bd = c["bg"], c["fg"], c["face"], c["border"]
+    btn_maps = {
+        "background": [("disabled", c["dis_face"]),
+                       ("pressed", c["pressed"]),
+                       ("active", c["hover"])],
+        "lightcolor": [("disabled", c["dis_face"]),
+                       ("pressed", c["pressed"]),
+                       ("active", c["hover"])],
+        "darkcolor": [("disabled", c["dis_face"]),
+                      ("pressed", c["pressed"]),
+                      ("active", c["hover"])],
+        "foreground": [("disabled", c["dis_text"]),
+                       ("pressed", c["text_pressed"]),
+                       ("active", c["text_hover"])],
+        "bordercolor": [("disabled", c["dis_border"]),
+                        ("focus", c["focus"])],
+    }
+    btn = dict(background=face, foreground=c["text"], bordercolor=bd,
+               lightcolor=face, darkcolor=face, relief="raised",
+               borderwidth=1, focuscolor=c["focus"], focusthickness=1)
+    acc_maps = {
+        "background": [("disabled", c["dis_face"]),
+                       ("pressed", c["acc_pressed"]),
+                       ("active", c["acc_hover"])],
+        "lightcolor": [("disabled", c["dis_face"]),
+                       ("pressed", c["acc_pressed"]),
+                       ("active", c["acc_hover"])],
+        "darkcolor": [("disabled", c["dis_face"]),
+                      ("pressed", c["acc_pressed"]),
+                      ("active", c["acc_hover"])],
+        "foreground": [("disabled", c["dis_text"]),
+                       ("pressed", c["acc_text_pressed"]),
+                       ("active", c["acc_text_hover"])],
+        "bordercolor": [("disabled", c["dis_border"])],
+    }
+    acc = dict(background=c["acc"], foreground=c["acc_text"],
+               bordercolor=c["acc_border"], lightcolor=c["acc"],
+               darkcolor=c["acc"], focuscolor=c["acc_text"])
+    ind_maps = {
+        "indicatorbackground": [("disabled", c["dis_face"]),
+                                ("selected", c["ind_on"]),
+                                ("pressed", c["ind_hover"]),
+                                ("active", c["ind_hover"]),
+                                ("alternate", c["ind_hover"])],
+        "indicatorforeground": [("disabled", c["dis_text"]),
+                                ("selected", c["ind_mark"])],
+        "upperbordercolor": [("disabled", c["dis_border"])],
+        "lowerbordercolor": [("disabled", c["dis_border"])],
+        "foreground": [("disabled", c["dis_text"])],
+        "background": [("active", bg)],
+    }
+    ind = dict(background=bg, foreground=fg,
+               indicatorbackground=c["ind_bg"],
+               indicatorforeground=c["ind_bg"],
+               upperbordercolor=c["ind_border"],
+               lowerbordercolor=c["ind_border"],
+               focuscolor=c["focus"])
+    fld_maps = {
+        "bordercolor": [("disabled", c["dis_border"]),
+                        ("focus", c["fld_focus"])],
+        "lightcolor": [("focus", c["field"])],
+        "darkcolor": [("focus", c["field"])],
+        "background": [("disabled", c["field"]),
+                       ("pressed", c["arrow_hover"]),
+                       ("active", c["arrow_hover"])],
+        "arrowcolor": [("disabled", c["dis_text"])],
+    }
+    fld = dict(bordercolor=c["fld_border"], lightcolor=c["field"],
+               darkcolor=c["field"], arrowcolor=c["arrow"])
+    bar_maps = {
+        "background": [("disabled", c["trough"]),
+                       ("pressed", c["thumb_hover"]),
+                       ("active", c["thumb_hover"])],
+        "lightcolor": [("pressed", c["thumb_hover"]),
+                       ("active", c["thumb_hover"])],
+        "darkcolor": [("pressed", c["thumb_hover"]),
+                      ("active", c["thumb_hover"])],
+        "bordercolor": [("pressed", c["thumb_hover"]),
+                        ("active", c["thumb_hover"])],
+        "arrowcolor": [("disabled", c["trough"])],
+    }
+    bar = dict(background=c["thumb"], troughcolor=c["trough"],
+               bordercolor=c["thumb"], lightcolor=c["thumb"],
+               darkcolor=c["thumb"], arrowcolor=c["thumb_arrow"],
+               gripcount=0)
+    out = [
+        (".", dict(background=bg, foreground=fg, bordercolor=bd,
+                   lightcolor=bg, darkcolor=bg, troughcolor=c["trough"],
+                   fieldbackground=c["field"], insertcolor=fg,
+                   selectbackground=c["sel"],
+                   selectforeground=c["sel_text"], focuscolor=c["focus"],
+                   arrowcolor=fg),
+         {"background": [("disabled", bg), ("active", bg)],
+          "foreground": [("disabled", c["dis_text"])],
+          "selectbackground": [("!focus", c["sel_dim"])],
+          "selectforeground": [("!focus", c["sel_dim_text"])]}),
+        ("TFrame", dict(background=bg), {}),
+        ("TLabel", dict(background=bg, foreground=fg), {}),
+        ("TButton", btn, btn_maps),
+        ("Toolbutton", dict(btn, relief="flat", background=bg,
+                            bordercolor=bg, lightcolor=bg, darkcolor=bg),
+         dict(btn_maps, bordercolor=[("disabled", bg),
+                                     ("active", bd)])),
+        ("TMenubutton", dict(btn, arrowcolor=c["text"]),
+         dict(btn_maps, arrowcolor=[("disabled", c["dis_text"])])),
+        ("Accent.TButton", acc, acc_maps),
+        ("TCheckbutton", ind, ind_maps),
+        ("TRadiobutton", ind, ind_maps),
+        ("TEntry", fld, fld_maps),
+        ("TCombobox", fld, fld_maps),
+        ("TSpinbox", fld, fld_maps),
+        ("ComboboxPopdownFrame", dict(background=c["field"],
+                                      bordercolor=c["fld_border"],
+                                      relief="solid", borderwidth=1), {}),
+        ("TScrollbar", bar, bar_maps),
+        ("TScale", dict(background=face, troughcolor=c["trough"],
+                        bordercolor=c["fld_border"], lightcolor=face,
+                        darkcolor=face),
+         {"background": [("pressed", c["pressed"]),
+                         ("active", c["hover"])]}),
+        ("TProgressbar", dict(background=c["acc"], troughcolor=c["trough"],
+                              bordercolor=c["fld_border"],
+                              lightcolor=c["acc"], darkcolor=c["acc"]), {}),
+        ("TSeparator", dict(background=c["hair"]), {}),
+        ("TPanedwindow", dict(background=bg), {}),
+        ("Sash", dict(background=bg, lightcolor=bg, darkcolor=bg,
+                      bordercolor=bg, gripcount=0), {}),
+        ("TLabelframe", dict(background=bg, bordercolor=c["hair"],
+                             lightcolor=c["hair"], darkcolor=c["hair"],
+                             relief="solid", borderwidth=1), {}),
+        ("TLabelframe.Label", dict(background=bg, foreground=fg), {}),
+        ("TNotebook", dict(background=bg, bordercolor=bg, lightcolor=bg,
+                           darkcolor=bg, tabmargins=(4, 2, 4, 0)), {}),
+        ("TNotebook.Tab",
+         dict(background=c["tab_bg"], foreground=c["tab_text"],
+              bordercolor=c["tab_bg"], lightcolor=c["tab_bg"],
+              darkcolor=c["tab_bg"], focuscolor=c["focus"],
+              focusthickness=1),
+         {"background": [("selected", c["tab_sel_bg"]),
+                         ("active", c["tab_hover"])],
+          "bordercolor": [("selected", c["tab_sel_border"])],
+          "lightcolor": [("selected", c["tab_sel_bg"]),
+                         ("active", c["tab_hover"])],
+          "darkcolor": [("selected", c["tab_sel_bg"]),
+                        ("active", c["tab_hover"])],
+          "foreground": [("selected", c["tab_sel_text"])],
+          "padding": []}),
+        ("Treeview", dict(background=c["field"], foreground=c["fld_text"],
+                          fieldbackground=c["field"],
+                          bordercolor=c["fld_border"],
+                          lightcolor=c["field"], darkcolor=c["field"]),
+         {"background": [("disabled", bg), ("selected", c["sel"])],
+          "foreground": [("disabled", c["dis_text"]),
+                         ("selected", c["sel_text"])],
+          "bordercolor": [("focus", c["fld_focus"])]}),
+        ("Treeview.Heading", dict(background=face, foreground=c["text"],
+                                  bordercolor=bd, lightcolor=face,
+                                  darkcolor=face, relief="flat"),
+         {"background": [("pressed", c["pressed"]),
+                         ("active", c["hover"])],
+          "foreground": [("pressed", c["text_pressed"]),
+                         ("active", c["text_hover"])]}),
+    ]
+    return out
+
+
 def settings_file_migrate(new_path, old_path):
     """Bring a pre-1.5.1 settings file forward to the new name.
 
@@ -1657,6 +1971,9 @@ class App:
         if getattr(self, "_theme_note", None):
             self._logline(self._theme_note)
             self._theme_note = None
+        if getattr(self, "_look_note", None):
+            self._logline(self._look_note)
+            self._look_note = None
         self._set_run_state("Ready", "#2a8a4a")
         self._apply_brand()
         # DWM ignores caption colors set before the window is
@@ -3110,7 +3427,11 @@ class App:
         Per theme, once: ttk keeps element tables and layouts per theme, and
         a second ``element create`` under one name is an error."""
         if not _HAVE_SVTTK:
-            return False                      # clam fallback: style-driven
+            # the built-in look: clam's own tab element already has the
+            # 6 px of chrome _fit_tab_padding models, and fallback_styles
+            # sets the 4 px strip inset and clears clam's wider padding
+            # for the selected tab
+            return False
         if getattr(self, "_tab_elem_themes", None) is None:
             self._tab_elem_themes = set()
         try:
@@ -3159,7 +3480,8 @@ class App:
         slightly smaller tab glyphs over cramping"), the type size only
         after, one point at a time down to `max(6, top - 3)`. The first
         candidate whose per-side air clears the comfort floor wins; when
-        none does, the airiest one wins, floored at 1 px, so the no-clip
+        none does, the airiest one wins, floored at 1 px (0 px on the
+        built-in look, whose tab border already parts the labels), so the no-clip
         guarantee (the fitted strip never asks for more room than there
         is) always holds. All of it is derived, never
         switched: the moment there is room again the tabs are back to
@@ -3197,8 +3519,12 @@ class App:
             # glyph + label + 2*pad -- probed with ttk's own identify at
             # two pads, exactly 6 at both. Model it, or ttk squeezes the
             # strip and the last label pays the difference in clipped
-            # letters.
-            room -= 6 * len(tabs) + 8
+            # letters. The built-in look's clam tab carries 10 px instead
+            # (tab border 2 + 2, focus ring 1 + 1, and the 4 px ttk puts
+            # between glyph and label), measured the same way on Tk 8.6.9
+            # and 8.6.15; its strip inset is the same 4 + 4 (tabmargins).
+            chrome = (10 if getattr(self, "_look_fallback", False) else 6)
+            room -= chrome * len(tabs) + 8
             n2 = 2 * len(tabs)
             top = int(getattr(self, "_body_size", 9)) + 1
             comfort = max(3, self._em() // 3)
@@ -3217,15 +3543,27 @@ class App:
                 if pad >= comfort:
                     break
             prefix, size, pad = best
-            pad = int(max(1, min(self._em() + 6, pad)))
-            want = (int(size), pad, prefix)
+            # the clam tab's own border and focus ring already separate the
+            # labels, so the built-in look may spend its last pixel of air
+            # rather than let ttk squeeze the strip
+            floor = 0 if getattr(self, "_look_fallback", False) else 1
+            pad = int(max(floor, min(self._em() + 6, pad)))
+            # ttk keeps style settings per theme, so the built-in look
+            # (clam) gets its own write: the answer is keyed by the look
+            want = (int(size), pad, prefix,
+                    bool(getattr(self, "_look_fallback", False)))
             # Touching a ttk style relayouts EVERY widget that uses it, and
             # this one is asked to re-fit on every <Configure>. Idempotent
             # or it is a thrash: only write when the answer changed.
             if want != getattr(self, "_tabfit_applied", None):
+                # the built-in look's clam tab has no vertical air of its
+                # own (the sv_ttk sprite carries 14 + 6 px)
                 st.configure("TNotebook.Tab",
                              font=(_uf, want[0], "bold"),
-                             padding=(pad, 0))
+                             padding=((pad, 4, pad, 4)
+                                      if getattr(self, "_look_fallback",
+                                                 False)
+                                      else (pad, 0)))
                 for t in tabs:
                     img = ic.get(prefix + str(nb.tab(t, "text")).strip())
                     if img is not None:
@@ -3832,13 +4170,18 @@ class App:
         th = self._themes().get(t, {})
         base = th.get("base", "light" if t == "light" else "dark")
         self.dark_mode.set(base != "light")
+        _fb = None
         if _HAVE_SVTTK:
             try:
                 sv_ttk.set_theme("dark" if base != "light" else "light")
-            except Exception:
-                self._clam_palette()
+            except Exception as e:
+                _fb = e
         else:
+            _fb = _SVTTK_ERROR or ImportError("sv_ttk is not available")
+        self._look_fallback = _fb is not None
+        if _fb is not None:
             self._clam_palette()
+            self._note_look_fallback(_fb)
         # the six-tab strip only fits once sv_ttk's fixed 32 px of tab air
         # is ours to size; per theme, and before any tab padding is set
         self._install_tab_element()
@@ -4441,25 +4784,63 @@ class App:
         except tk.TclError:
             pass
 
+    def _fallback_look(self):
+        """`fallback_look` for the active theme."""
+        uibg, fg, fld, _pb, _pf = self._theme_palette()
+        return fallback_look(uibg, fg, fld, self._brand(),
+                             self.theme_mode.get() == "highcontrast")
+
     def _clam_palette(self):
-        """Fallback hand-tuned theme if sv_ttk is unavailable."""
+        """The built-in look, used when sv_ttk is unavailable: Tk's clam
+        theme with every widget class the program uses coloured from the
+        active palette (`fallback_look` / `fallback_styles`).
+
+        ttk style settings are global and outlive a theme switch, so every
+        option and every state map is written on every call: a switch
+        between any two themes leaves nothing of the previous one."""
         style = ttk.Style()
         try:
             style.theme_use("clam")
         except tk.TclError:
             return
-        bg, fg, fld, _pb, _pf = self._theme_palette()
-        self.root.configure(bg=bg)
-        style.configure(".", background=bg, foreground=fg, fieldbackground=fld,
-                        bordercolor=("#555c66" if self.dark_mode.get()
-                                     else "#c2c9d2"))
-        for w in ("TFrame", "TLabel", "TCheckbutton", "TRadiobutton",
-                  "TLabelframe"):
-            style.configure(w, background=bg, foreground=fg)
-        style.configure("TLabelframe", borderwidth=1, relief="solid")
-        style.configure("TButton", padding=6, relief="flat")
-        style.configure("TEntry", fieldbackground=fld, foreground=fg)
-        style.configure("TCombobox", fieldbackground=fld, foreground=fg)
+        c = self._fallback_look()
+        try:
+            self.root.configure(bg=c["bg"])
+        except tk.TclError:
+            pass
+        for name, opts, maps in fallback_styles(c):
+            try:
+                style.configure(name, **opts)
+            except tk.TclError:
+                pass
+            for k, spec in maps.items():
+                try:
+                    if spec:
+                        style.map(name, **{k: spec})
+                    else:
+                        self.root.tk.call("ttk::style", "map", name,
+                                          "-" + k, "")
+                except tk.TclError:
+                    pass
+
+    def _note_look_fallback(self, exc):
+        """Say once per run why the built-in look is in use: one line in
+        the Session log (held until the log exists) and one entry in the
+        error log."""
+        if getattr(self, "_look_noted", False):
+            return
+        self._look_noted = True
+        reason = ("%s: %s" % (type(exc).__name__, exc)).strip().rstrip(":")
+        line = ("Theme library not loaded (%s): using the built-in look."
+                % reason)
+        self._log_fault("theme library", exc)
+        if hasattr(self, "log"):
+            try:
+                self._logline(line)
+                return
+            except Exception:
+                pass
+        self._look_note = line
 
     def _center_titles(self):
         """Center every group-box title (labelanchor='n')."""

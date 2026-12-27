@@ -35,13 +35,13 @@ beamline 22-IR-1. Formerly SQUISHE.
 
 ## Download (no Python needed)
 
-Most people want **SPARTA_v1.5.1_signed-runtime.zip** from the
+Most people want **SPARTA_v1.5.2_signed-runtime.zip** from the
 [Releases page](https://github.com/NoisySnooper/SPARTA/releases/latest):
 unzip it anywhere and double-click `SPARTA.exe`. No installer, no
 administrator rights, nothing written to the registry. Windows 10 / 11,
 64-bit.
 
-**SPARTA_v1.5.1_win7.zip** is the same program on CPython 3.8.10, for
+**SPARTA_v1.5.2_win7.zip** is the same program on CPython 3.8.10, for
 offline Windows 7 SP1 x64 beamline machines that cannot be upgraded. Both
 zips are also in the repository root. macOS runs from source: see
 [README_MAC.md](README_MAC.md).
@@ -86,7 +86,8 @@ python app.py
 ```
 
 Or double-click `run.bat`. The bundled Jost typeface loads privately at
-startup, no font installation.
+startup, no font installation. A flat, basic look means the theme package
+is missing: `pip install -r requirements.txt` restores the normal look.
 
 ## Build
 
@@ -124,6 +125,10 @@ The release zips are made with `python tools/make_release.py <version>
 
 ## Changelog
 
+- **v1.5.2**: Fixed: when the theme library could not load, buttons had no
+  visible face and the tabs were light gray, in every theme. The built-in
+  look now has proper buttons, tabs, check boxes, drop-downs and scroll
+  bars in all 16 themes, and the Session log says why it is in use.
 - **v1.5.1**
   - New: band fitting (Ctrl+B); a pressure calculator (Ctrl+P); a
     thermocouple converter; Compare & quality (reference, unreliable
